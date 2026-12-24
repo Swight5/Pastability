@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Pastability macOS App Icon">
+  <title>Pastability — Finalized App Icon (Folded Copy-Slip P)</title>
+  <defs>
+    <!-- Subtle macOS Dock elevation shadow for the squircle -->
+    <filter id="dockShadow" x="-12%" y="-10%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#141312" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Apple HIG proportioned macOS squircle (824x824 centered in 1024x1024, rx=186) -->
+  <g filter="url(#dockShadow)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="#9C8B8E" stroke="#141312" stroke-width="28"/>
+  </g>
+  <!-- Crisp subtle inner archival hairline highlight -->
+  <rect x="122" y="122" width="780" height="780" rx="164" fill="none" stroke="#B6A5A8" stroke-width="6" opacity="0.55"/>
+
+  <!-- Hard zero-blur offset cast ink shadow of stacked P-slips -->
+  <g transform="translate(42, 40)">
+    <path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312"/>
+  </g>
+
+  <!-- Back duplicate copy slip (Cobalt Label) peeking cleanly up-left -->
+  <g transform="translate(-54, -36)">
+    <path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z"
+          fill="#2473D8" stroke="#141312" stroke-width="28" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Front hero Studio Paper P-slip with 45-degree peeled corner -->
+  <path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z"
+        fill="#F6F3EC" stroke="#141312" stroke-width="28" stroke-linejoin="round"/>
+
+  <!-- Counter window revealing Cobalt duplicate layer underneath -->
+  <rect x="440" y="376" width="138" height="106" rx="24" fill="#2473D8" stroke="#141312" stroke-width="26"/>
+
+  <!-- Folded / peeled corner dog-ear in Craft Orange -->
+  <path d="M 592 252 V 370 C 592 384 604 396 618 396 H 736 Z"
+        fill="#E87E24" stroke="#141312" stroke-width="28" stroke-linejoin="round"/>
+
+  <!-- Subtle Shear Crimson corner registration dash on lower stem (craft print detail) -->
+  <rect x="334" y="688" width="80" height="36" rx="10" fill="#C9372C" stroke="#141312" stroke-width="18"/>
+</svg>

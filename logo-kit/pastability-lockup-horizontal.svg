@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 220" width="920" height="220" role="img" aria-label="Pastability Horizontal Combination Lockup">
+  <title>Pastability — Horizontal Lockup</title>
+  <!-- Icon badge -->
+  <g transform="translate(16, 16) scale(0.184)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="#9C8B8E" stroke="#141312" stroke-width="32"/>
+    <g transform="translate(42, 40)">
+      <path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312"/>
+    </g>
+    <g transform="translate(-54, -36)">
+      <path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z"
+            fill="#2473D8" stroke="#141312" stroke-width="32" stroke-linejoin="round"/>
+    </g>
+    <path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z"
+          fill="#F6F3EC" stroke="#141312" stroke-width="32" stroke-linejoin="round"/>
+    <rect x="440" y="376" width="138" height="106" rx="24" fill="#2473D8" stroke="#141312" stroke-width="28"/>
+    <path d="M 592 252 V 370 C 592 384 604 396 618 396 H 736 Z"
+          fill="#E87E24" stroke="#141312" stroke-width="32" stroke-linejoin="round"/>
+    <rect x="334" y="688" width="80" height="36" rx="10" fill="#C9372C" stroke="#141312" stroke-width="20"/>
+  </g>
+  <!-- Wordmark (Space Grotesk Bold / Avenir Next Heavy fallback) -->
+  <text x="234" y="138" font-family="'Space Grotesk', 'Avenir Next', -apple-system, sans-serif" font-weight="800" font-size="112" letter-spacing="-3.5" fill="#141312">Pastability</text>
+</svg>

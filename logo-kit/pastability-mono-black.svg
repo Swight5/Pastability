@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Pastability Symbol Monochrome Black">
+  <title>Pastability — One-Color Symbol (Menu Bar Template)</title>
+  <!-- Pure solid black on transparent for macOS menu bar NSImage.isTemplate = true -->
+  <path d="M 88 56 H 262 V 98 H 130 C 112 98 98 112 98 130 V 362 H 88 C 66 362 48 344 48 322 V 96 C 48 74 66 56 88 56 Z" fill="#000000"/>
+  <path fill-rule="evenodd" d="M 164 120 H 322 L 434 232 V 302 C 434 338 404 366 368 366 H 272 V 430 C 272 452 254 470 232 470 H 164 C 142 470 124 452 124 430 V 160 C 124 138 142 120 164 120 Z M 234 220 V 290 H 322 C 336 290 346 280 346 266 V 244 C 346 230 336 220 322 220 Z" fill="#000000"/>
+</svg>
