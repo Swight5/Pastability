@@ -34,6 +34,11 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "PastabilityLicense",
+            dependencies: ["PastabilityCore"],
+            path: "Sources/PastabilityLicense"
+        ),
+        .executableTarget(
             name: "PastabilitySelfTest",
             dependencies: ["PastabilityCore"],
             path: "Tests/PastabilityCoreTests"

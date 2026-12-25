@@ -5,6 +5,7 @@ import Observation
 import os
 import PastabilityCore
 import ServiceManagement
+import UniformTypeIdentifiers
 
 enum GalleryViewMode: String, CaseIterable, Identifiable {
     case coverFlow
@@ -21,20 +22,52 @@ enum GalleryViewMode: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .coverFlow: "rectangle.stack.fill"
+        case .coverFlow: "rectangle.portrait.on.rectangle.portrait.angled"
         case .gallery: "square.grid.2x2"
-        case .list: "list.bullet.rectangle"
+        case .list: "list.bullet"
         }
     }
 }
 
-enum IslandTab: String, CaseIterable, Identifiable {
+enum IslandTab: String, CaseIterable {
     case history
     case snippets
+}
 
-    var id: String { rawValue }
-    var title: String { self == .history ? "Deck" : "Snippets" }
-    var symbol: String { self == .history ? "square.stack.3d.up" : "text.badge.star" }
+enum StudioSection {
+    case clips
+    case snippets
+    case insights
+}
+
+/// The two places clips are shown. Each can host the transform picker.
+enum Surface {
+    case island
+    case studio
+}
+
+enum SettingsTab: Int, CaseIterable {
+    case general, capture, privacy, plan, about
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .capture: "Capture"
+        case .privacy: "Privacy"
+        case .plan: "Plan"
+        case .about: "About"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .general: "gearshape"
+        case .capture: "text.viewfinder"
+        case .privacy: "hand.raised"
+        case .plan: "checkmark.seal"
+        case .about: "info.circle"
+        }
+    }
 }
 
 enum ActivityBannerState: Equatable {
@@ -45,7 +78,8 @@ enum ActivityBannerState: Equatable {
 
 struct UndoSnapshot {
     let label: String
-    let restoredItems: [ClipItem]
+    var restoredItems: [ClipItem] = []
+    var restoredSnippet: SnippetItem?
 }
 
 struct TimelineSection: Identifiable {
@@ -78,18 +112,27 @@ final class PastabilityController {
     var dateRange: DateRangeFilter = .allTime
     var sortOrder: ClipSortOrder = .newest
     var activeTagFilter: String? = nil
-    var activeAppFilter: String? = nil
-    var viewMode: GalleryViewMode = .coverFlow
-    var cardSizeScale: Double = 1.0
+    var viewMode: GalleryViewMode = .gallery
+    var studioSection: StudioSection = .clips
 
-    // Top-Left Island UI state (all on @Observable — zero CLT SwiftUIMacros @State)
+    // Shelf state (the shelf is called the island in older code)
+    var shelfLayout = ShelfLayout.preview
+    /// The selected clip is open at full size inside the shelf.
+    var shelfDetailOpen: Bool = false
+    /// Something is being dragged over the shelf from another app.
+    var incomingDrag: IncomingDrag? = nil
+    var isDraggingOut: Bool = false
+    /// The saved clip that is on the clipboard right now, if any.
+    /// What is being dragged right now, as macOS shares it between apps.
+    @ObservationIgnored var dragPasteboard = NSPasteboard(name: .drag)
+    /// Set while the shelf was opened for typing. Counts requests, so asking again moves the cursor back to search.
+    var shelfTypingRequest: Int?
+    private(set) var clipboardItemID: UUID? = nil
     var islandTab: IslandTab = .history
     var islandIsExpanded: Bool = false
     var islandPinnedOpen: Bool = false
-    var islandExpandedClipID: UUID? = nil
     var qrPreviewClipID: UUID? = nil
     var revealedSecretIDs: Set<UUID> = []
-    var isDropTargeted: Bool = false
 
     // Inline composers
     var showingNewSnippetComposer: Bool = false
@@ -108,8 +151,7 @@ final class PastabilityController {
     var selectedIDs: Set<UUID> = []
     var isSelectionMode: Bool = false
     var inspectorOpen: Bool = false
-    var showingSmartActions: Bool = false
-    var hoveredCardID: UUID? = nil
+    var transformSurface: Surface? = nil
     var recentlyCopiedID: UUID? = nil
     var newlyCapturedID: UUID? = nil
 
@@ -128,19 +170,29 @@ final class PastabilityController {
     // Inline editing & preferences drafts
     var smartActionFilterText: String = ""
     var selectedSmartAction: SmartActionID = .cleanPDFBreaks
-    var newExcludedBundle: String = ""
+    var settingsTab: SettingsTab = .general
+
+    // Plan
+    private(set) var plan: PlanStatus = .unrestricted
+    private var licenseRecord: LicenseRecord
+    var licenseKeyDraft: String = ""
+    var licenseMessage: String? = nil
+    /// The Pro feature someone just reached for, so the plan screen can point at it.
+    var requestedFeature: ProFeature? = nil
+
     var launchAtLoginUI: Bool = false
     var isEditingSelectedClip: Bool = false
     var editTitleDraft: String = ""
     var editBodyDraft: String = ""
     var newTagDraft: String = ""
 
-    private var lastChangeCount: Int = NSPasteboard.general.changeCount
-    private var suppressNextPasteboardChange: Bool = false
+    private let pasteboard: NSPasteboard
+    private var lastChangeCount: Int
     private var pollTimer: Timer?
     private var screenshotWatcher: ScreenshotWatcher?
     private var previousActiveApp: NSRunningApplication?
     private var imageCache: [String: NSImage] = [:]
+    private var appIconCache: [String: NSImage] = [:]
 
     // Window callbacks wired by AppDelegate
     var onToggleIsland: (() -> Void)?
@@ -149,6 +201,7 @@ final class PastabilityController {
     var onToggleFullGallery: (() -> Void)?
     var onHideFullGallery: (() -> Void)?
     var onOpenPreferences: (() -> Void)?
+    var onSettingsChanged: (() -> Void)?
 
     private static let concealedTypes: Set<String> = [
         "org.nspasteboard.TransientType",
@@ -157,12 +210,21 @@ final class PastabilityController {
         "com.agilebits.onepassword"
     ]
 
-    init(store: LocalVaultStore = LocalVaultStore()) {
+    init(store: LocalVaultStore = LocalVaultStore(), pasteboard: NSPasteboard = .general) {
         self.store = store
+        self.pasteboard = pasteboard
+        self.lastChangeCount = pasteboard.changeCount
         self.settings = store.loadSettings()
         self.items = store.loadClips()
         self.snippets = store.loadSnippets()
         self.workspaces = store.loadWorkspaces()
+        if let saved = store.loadLicenseRecord() {
+            self.licenseRecord = saved
+        } else {
+            self.licenseRecord = LicenseRecord()
+            try? store.saveLicenseRecord(licenseRecord)
+        }
+        self.plan = PlanStatus.evaluate(record: licenseRecord)
         if self.items.isEmpty {
             seedWelcomeClips()
         }
@@ -183,7 +245,6 @@ final class PastabilityController {
             pinnedOnly: pinnedOnly,
             dateRange: dateRange,
             tagFilter: activeTagFilter,
-            sourceAppFilter: activeAppFilter,
             workspaceID: activeWorkspaceID,
             sortOrder: sortOrder
         )
@@ -200,12 +261,11 @@ final class PastabilityController {
         }
     }
 
-    var timelineSections: [TimelineSection] {
-        let matches = filteredMatches
+    func timelineSections(of matches: [SearchMatch]) -> [TimelineSection] {
         guard !matches.isEmpty else { return [] }
 
         if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return [TimelineSection(title: "Matches (\(matches.count))", matches: matches)]
+            return [TimelineSection(title: "Best Matches", matches: matches)]
         }
         if sortOrder == .mostUsed {
             return [TimelineSection(title: "Most Reused", matches: matches)]
@@ -224,10 +284,6 @@ final class PastabilityController {
         }
     }
 
-    var latestClip: ClipItem? {
-        items.sorted { $0.createdAt > $1.createdAt }.first
-    }
-
     var allTags: [String] {
         Set(items.flatMap(\.tags)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
@@ -236,17 +292,97 @@ final class PastabilityController {
         pasteQueue.compactMap { id in items.first(where: { $0.id == id }) }
     }
 
-    var totalPasteCount: Int {
-        items.reduce(0) { $0 + $1.pasteCount }
+    /// A text editor or small form is open, so plain keys belong to it.
+    var isComposing: Bool {
+        isEditingSelectedClip || showingNewSnippetComposer || showingNewWorkspaceComposer
+            || showingQuickNoteComposer || transformSurface != nil
+    }
+
+    var isFiltering: Bool {
+        !searchQuery.isEmpty || selectedFilter != nil || pinnedOnly || dateRange != .allTime
+            || activeTagFilter != nil || activeWorkspaceID != nil
+    }
+
+    func resetFilters() {
+        searchQuery = ""
+        selectedFilter = nil
+        pinnedOnly = false
+        dateRange = .allTime
+        activeTagFilter = nil
+        activeWorkspaceID = nil
+    }
+
+    /// The clip Return pastes: the selected one, or the first when nothing visible is selected.
+    func activeMatch(in matches: [SearchMatch]) -> SearchMatch? {
+        matches.first { $0.item.id == selectedItemID } ?? matches.first
+    }
+
+    func moveSelection(by delta: Int, in matches: [SearchMatch]) {
+        guard let active = activeMatch(in: matches),
+              let index = matches.firstIndex(where: { $0.item.id == active.item.id }) else { return }
+        select(matches[min(max(index + delta, 0), matches.count - 1)].item)
+    }
+
+    func select(_ item: ClipItem) {
+        guard selectedItemID != item.id else { return }
+        selectedItemID = item.id
+        isEditingSelectedClip = false
+        qrPreviewClipID = nil
+    }
+
+    // MARK: - Plan
+
+    #if DEBUG
+    func previewPlan(_ plan: PlanStatus) { self.plan = plan }
+    #endif
+
+    func refreshPlan() {
+        plan = PlanStatus.evaluate(record: licenseRecord)
+    }
+
+    /// Returns whether a Pro feature may run. If it may not, opens the plan screen instead.
+    func require(_ feature: ProFeature) -> Bool {
+        refreshPlan()
+        if plan.hasPro { return true }
+        showPlan(for: feature)
+        return false
+    }
+
+    func showPlan(for feature: ProFeature? = nil) {
+        requestedFeature = feature
+        settingsTab = .plan
+        onOpenPreferences?()
+    }
+
+    func activateLicense() {
+        guard let publicKey = LicenseConfig.publicKeyBase64 else { return }
+        do {
+            let license = try LicenseCodec.verify(licenseKeyDraft, publicKeyBase64: publicKey)
+            licenseRecord.licenseKey = licenseKeyDraft
+            try store.saveLicenseRecord(licenseRecord)
+            refreshPlan()
+            licenseKeyDraft = ""
+            licenseMessage = nil
+            requestedFeature = nil
+            toastHUD.show(message: "Thank you, \(license.licensee). Pro is on.", symbol: "checkmark.seal.fill")
+        } catch LicenseError.badSignature {
+            licenseMessage = "This key wasn’t issued for Pastability. Check that you copied all of it."
+        } catch is LicenseError {
+            licenseMessage = "That doesn’t look like a license key. It should start with PSTB1."
+        } catch {
+            licenseMessage = "The key is valid but couldn’t be saved: \(error.localizedDescription)"
+        }
+    }
+
+    func removeLicense() {
+        licenseRecord.licenseKey = nil
+        try? store.saveLicenseRecord(licenseRecord)
+        refreshPlan()
     }
 
     func workspace(for id: UUID?) -> WorkspaceItem? {
         guard let id else { return nil }
         return workspaces.first(where: { $0.id == id })
-    }
-
-    func countInWorkspace(_ id: UUID) -> Int {
-        items.filter { $0.workspaceID == id }.count
     }
 
     func cachedImage(for fileName: String) -> NSImage? {
@@ -259,10 +395,12 @@ final class PastabilityController {
     }
 
     func appIcon(for bundleID: String?) -> NSImage? {
-        guard let bundleID,
-              let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-        else { return nil }
-        return NSWorkspace.shared.icon(forFile: appURL.path)
+        guard let bundleID else { return nil }
+        if let cached = appIconCache[bundleID] { return cached }
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: appURL.path)
+        appIconCache[bundleID] = icon
+        return icon
     }
 
     func formattedFileSize(at path: String) -> String? {
@@ -277,16 +415,25 @@ final class PastabilityController {
         return SensitiveDataDetector.containsSensitiveSecret(item.textContent)
     }
 
+    /// True while a detected secret should stay masked on screen.
+    func isConcealed(_ item: ClipItem) -> Bool {
+        !revealedSecretIDs.contains(item.id) && isClipSensitive(item)
+    }
+
+    func toggleReveal(_ item: ClipItem) {
+        if revealedSecretIDs.remove(item.id) == nil { revealedSecretIDs.insert(item.id) }
+    }
+
     // MARK: - Workspaces & Scratchpad Quick Notes
 
     func createWorkspace(name: String, accentHex: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, require(.workspaces) else { return }
         let ws = WorkspaceItem(name: trimmed, accentHex: accentHex, symbolName: "folder.fill")
         workspaces.append(ws)
         activeWorkspaceID = ws.id
         persistWorkspaces()
-        setCompleted("Workspace \"\(trimmed)\" created", symbol: "folder.badge.plus")
+        setCompleted("Added \(trimmed)", symbol: "folder.badge.plus")
     }
 
     func deleteWorkspace(_ ws: WorkspaceItem) {
@@ -334,7 +481,7 @@ final class PastabilityController {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.prompt = "Stage in Pastability"
+        panel.prompt = "Add"
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK {
             ingestDroppedURLs(panel.urls)
@@ -351,7 +498,8 @@ final class PastabilityController {
            let image = NSImage(data: data),
            let pngData = pngRepresentation(of: image) {
             let clipID = UUID()
-            let savedName = try? store.saveImageData(pngData, id: clipID)
+            let hash = ClipClassifier.sha256Hex(pngData)
+            let savedName = items.contains { $0.contentHash == hash } ? nil : try? store.saveImageData(pngData, id: clipID)
             let rep = image.representations.first
             let clip = ClipItem(
                 id: clipID,
@@ -361,17 +509,17 @@ final class PastabilityController {
                 imageWidth: rep?.pixelsWide ?? Int(image.size.width),
                 imageHeight: rep?.pixelsHigh ?? Int(image.size.height),
                 filePaths: [single.path],
-                sourceAppName: "Drop Vault",
+                sourceAppName: "Dropped file",
                 workspaceID: targetWorkspace,
-                contentHash: ClipClassifier.sha256Hex(pngData)
+                contentHash: hash
             )
             insertOrBump(clip)
-            setProcessing("Indexing image OCR…", symbol: "text.viewfinder")
+            setProcessing("Reading text in image…", symbol: "text.viewfinder")
             Task {
                 if let ocr = await ocrService.recognizeText(in: pngData) {
                     applyOCRResult(ocr, to: clipID, renameIfGeneric: false)
                 }
-                setCompleted("Staged \(single.lastPathComponent)", symbol: "photo.badge.plus")
+                setCompleted("Added \(single.lastPathComponent)", symbol: "photo.badge.plus")
             }
             return
         }
@@ -385,51 +533,102 @@ final class PastabilityController {
             title: title,
             textContent: paths.joined(separator: "\n"),
             filePaths: paths,
-            sourceAppName: "Drop Vault",
+            sourceAppName: "Dropped file",
             workspaceID: targetWorkspace
         )
         insertOrBump(clip)
-        setCompleted("Staged \(title)", symbol: "folder.badge.plus")
+        setCompleted("Added \(title)", symbol: "folder.badge.plus")
     }
 
-    /// 1-click Compress File/Folder into a .zip archive and stage the new .zip right into Pastability!
-    func compressFileClipToZip(_ item: ClipItem) {
-        guard let firstPath = item.filePaths.first else { return }
-        let srcURL = URL(fileURLWithPath: firstPath)
-        guard FileManager.default.fileExists(atPath: firstPath) else {
-            toastHUD.show(message: "Original file not found on disk", symbol: "exclamationmark.triangle")
+    /// An image dragged in from a web page or another app, with no file behind it.
+    func ingestDroppedImage(_ image: NSImage) {
+        guard let pngData = pngRepresentation(of: image) else { return }
+        let id = UUID()
+        let hash = ClipClassifier.sha256Hex(pngData)
+        let isNew = !items.contains { $0.contentHash == hash }
+        let rep = image.representations.first
+        insertOrBump(ClipItem(
+            id: id,
+            kind: .image,
+            title: "Dropped image",
+            imageFileName: isNew ? try? store.saveImageData(pngData, id: id) : nil,
+            imageWidth: rep?.pixelsWide ?? Int(image.size.width),
+            imageHeight: rep?.pixelsHigh ?? Int(image.size.height),
+            sourceAppName: "Dropped",
+            workspaceID: activeWorkspaceID,
+            contentHash: hash
+        ))
+        setCompleted("Image kept", symbol: "photo.badge.plus")
+        Task {
+            if let text = await ocrService.recognizeText(in: pngData) { applyOCRResult(text, to: id, renameIfGeneric: true) }
+        }
+    }
+
+    /// Compresses files into one archive on the Desktop and keeps the archive as a clip.
+    func compressToZip(_ urls: [URL]) {
+        let sources = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard let first = sources.first else {
+            toastHUD.show(message: "The original file has moved or been deleted", symbol: "exclamationmark.triangle")
             return
         }
-
-        let baseName = srcURL.deletingPathExtension().lastPathComponent
-        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first ?? srcURL.deletingLastPathComponent()
-        let outURL = desktop.appendingPathComponent("\(baseName)-archive.zip")
-        setProcessing("Compressing \(srcURL.lastPathComponent)…", symbol: "doc.zipper")
+        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first ?? first.deletingLastPathComponent()
+        let name = sources.count == 1 ? first.deletingPathExtension().lastPathComponent : "\(sources.count) files"
+        let archive = Self.unusedURL(in: desktop, name: name, extension: "zip")
+        setProcessing("Making a ZIP…", symbol: "doc.zipper")
 
         Task {
-            let success = await runDittoZip(source: srcURL, destination: outURL)
-            if success {
-                ingestDroppedURLs([outURL])
-                setCompleted("Created \(outURL.lastPathComponent)", symbol: "doc.zipper")
+            if await Self.zip(sources, into: archive) {
+                ingestDroppedURLs([archive])
+                setCompleted("ZIP saved", symbol: "doc.zipper")
+                toastHUD.show(message: "\(archive.lastPathComponent) is on your Desktop", symbol: "doc.zipper")
             } else {
                 activityState = .idle
-                toastHUD.show(message: "Could not create archive", symbol: "exclamationmark.triangle")
+                toastHUD.show(message: "Couldn’t make the ZIP", symbol: "exclamationmark.triangle")
             }
         }
     }
 
-    @concurrent
-    private nonisolated func runDittoZip(source: URL, destination: URL) async -> Bool {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", source.path, destination.path]
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-            return proc.terminationStatus == 0
-        } catch {
-            return false
+    /// A name that nothing in the folder uses yet: "Report.zip", then "Report 2.zip".
+    nonisolated static func unusedURL(in folder: URL, name: String, extension ext: String) -> URL {
+        let suffix = ext.isEmpty ? "" : ".\(ext)"
+        var candidate = folder.appendingPathComponent(name + suffix)
+        var number = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = folder.appendingPathComponent("\(name) \(number)\(suffix)")
+            number += 1
         }
+        return candidate
+    }
+
+    /// Adds each file by name from its own folder, so the archive holds no full paths.
+    @concurrent
+    nonisolated static func zip(_ originals: [URL], into archive: URL) async -> Bool {
+        var sources = originals
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("pastability-zip-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        if Set(originals.map { $0.lastPathComponent.lowercased() }).count < originals.count {
+            // Two files share a name. Number the copies, or the second would replace the first in the archive.
+            do {
+                try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                sources = try originals.map { original in
+                    let copy = unusedURL(in: staging, name: original.deletingPathExtension().lastPathComponent, extension: original.pathExtension)
+                    try FileManager.default.copyItem(at: original, to: copy)
+                    return copy
+                }
+            } catch { return false }
+        }
+        for source in sources {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            process.currentDirectoryURL = source.deletingLastPathComponent()
+            process.arguments = ["-r", "-q", "-y", archive.path, "./" + source.lastPathComponent, "-x", "*.DS_Store"]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do { try process.run() } catch { return false }
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { return false }
+        }
+        return true
     }
 
     // MARK: - Live Animated Process Status
@@ -457,7 +656,7 @@ final class PastabilityController {
     // MARK: - Monitoring
 
     func startMonitoring() {
-        lastChangeCount = NSPasteboard.general.changeCount
+        lastChangeCount = pasteboard.changeCount
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -485,6 +684,13 @@ final class PastabilityController {
         previousActiveApp = front
     }
 
+    /// Gives the keyboard back to the app that had it before the shelf opened.
+    func returnFocus() {
+        guard NSApp.isActive, !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }),
+              let previousActiveApp, !previousActiveApp.isTerminated else { return }
+        previousActiveApp.activate()
+    }
+
     func configureScreenshotWatcher() {
         if screenshotWatcher == nil {
             screenshotWatcher = ScreenshotWatcher { [weak self] url in
@@ -506,6 +712,7 @@ final class PastabilityController {
         }
         configureScreenshotWatcher()
         applyDockVisibility()
+        onSettingsChanged?()
     }
 
     func applyDockVisibility() {
@@ -517,16 +724,13 @@ final class PastabilityController {
 
     // MARK: - Clipboard Polling
 
-    private func checkPasteboard() {
-        guard !isPaused else { return }
-        let pb = NSPasteboard.general
+    func checkPasteboard() {
+        let pb = pasteboard
         guard pb.changeCount != lastChangeCount else { return }
+        // Noted even while paused, so resuming never saves something copied during the pause.
         lastChangeCount = pb.changeCount
-
-        if suppressNextPasteboardChange {
-            suppressNextPasteboardChange = false
-            return
-        }
+        clipboardItemID = nil
+        guard !isPaused else { return }
 
         let typeNames = Set((pb.types ?? []).map(\.rawValue))
         if !Self.concealedTypes.isDisjoint(with: typeNames) {
@@ -557,6 +761,7 @@ final class PastabilityController {
                 workspaceID: activeWorkspaceID
             )
             insertOrBump(clip)
+            clipboardItemID = newlyCapturedID
             setCompleted("Captured \(title)", symbol: "folder.badge.plus")
             return
         }
@@ -567,8 +772,12 @@ final class PastabilityController {
            !pngData.isEmpty {
             let hash = ClipClassifier.sha256Hex(pngData)
             if let existingIdx = items.firstIndex(where: { $0.contentHash == hash }) {
+                let id = items[existingIdx].id
+                items[existingIdx].createdAt = Date()
                 items[existingIdx].lastUsedAt = Date()
                 sortAndPersist()
+                newlyCapturedID = id
+                clipboardItemID = id
                 setCompleted("Refreshed image", symbol: "photo")
                 return
             }
@@ -592,12 +801,13 @@ final class PastabilityController {
                 contentHash: hash
             )
             insertOrBump(clip)
-            setProcessing("Vision OCR…", symbol: "text.viewfinder")
+            clipboardItemID = newlyCapturedID
+            setProcessing("Reading text in image…", symbol: "text.viewfinder")
 
             Task {
                 if let ocr = await ocrService.recognizeText(in: pngData) {
                     applyOCRResult(ocr, to: clipID, renameIfGeneric: true)
-                    setCompleted("Indexed OCR", symbol: "text.viewfinder")
+                    setCompleted("Text in image is searchable", symbol: "text.viewfinder")
                 } else {
                     setCompleted("Saved image", symbol: "photo")
                 }
@@ -615,8 +825,8 @@ final class PastabilityController {
             )
             clip.workspaceID = activeWorkspaceID
             insertOrBump(clip)
-            let origin = appName.map { " · \($0)" } ?? ""
-            setCompleted("Saved \(clip.kind.displayName)\(origin)", symbol: clip.kind.symbolName)
+            clipboardItemID = newlyCapturedID
+            setCompleted("\(clip.kind.singularName) saved", symbol: clip.kind.symbolName)
         }
     }
 
@@ -648,12 +858,12 @@ final class PastabilityController {
             contentHash: hash
         )
         insertOrBump(clip)
-        setProcessing("Naming screenshot…", symbol: "camera.viewfinder")
+        setProcessing("Reading screenshot…", symbol: "camera.viewfinder")
 
         Task {
             if let ocr = await ocrService.recognizeText(in: pngData) {
                 applyOCRResult(ocr, to: clipID, renameIfGeneric: true)
-                setCompleted("Screenshot indexed", symbol: "camera.viewfinder")
+                setCompleted("Screenshot is searchable", symbol: "camera.viewfinder")
             } else {
                 setCompleted("Screenshot saved", symbol: "camera.viewfinder")
             }
@@ -702,8 +912,8 @@ final class PastabilityController {
                 )
                 insertOrBump(clip)
                 playSubtleFeedbackSound()
-                setCompleted("OCR copied", symbol: "text.viewfinder")
-                toastHUD.show(message: "Extracted text copied to clipboard", symbol: "text.viewfinder")
+                setCompleted("Text copied", symbol: "text.viewfinder")
+                toastHUD.show(message: "Text from the screen copied", symbol: "text.viewfinder")
             } else {
                 let clipID = UUID()
                 let savedName = try? store.saveImageData(captured.imageData, id: clipID)
@@ -721,7 +931,7 @@ final class PastabilityController {
                 )
                 insertOrBump(clip)
                 setCompleted("Region saved", symbol: "photo")
-                toastHUD.show(message: "No text found — saved image", symbol: "photo")
+                toastHUD.show(message: "No text found, so the image was saved", symbol: "photo")
             }
         }
     }
@@ -733,7 +943,7 @@ final class PastabilityController {
         writeClipToPasteboard(item, plainTextOnly: plainTextOnly)
         triggerCopyPulse(for: item.id)
         playSubtleFeedbackSound()
-        setCompleted(plainTextOnly ? "Copied plain" : "Copied back", symbol: "checkmark.circle.fill")
+        setCompleted(plainTextOnly ? "Copied as plain text" : "Copied", symbol: "checkmark.circle.fill")
     }
 
     func pasteItem(_ item: ClipItem, plainTextOnly: Bool = false) {
@@ -744,10 +954,10 @@ final class PastabilityController {
         setCompleted("Pasted", symbol: "doc.on.clipboard.fill")
         onHideFullGallery?()
         if !islandPinnedOpen { onCollapseIsland?() }
-        performAutoPasteIfPossible(toastFallback: plainTextOnly ? "Copied plain text (⌘V)" : "Copied — press ⌘V")
+        performAutoPasteIfPossible(toastFallback: plainTextOnly ? "Copied as plain text. Press ⌘V to paste." : "Copied. Press ⌘V to paste.")
     }
 
-    func pasteTransformedText(_ transformed: String, saveAsNewClip: Bool = false, sourceTitle: String? = nil) {
+    func pasteTransformedText(_ transformed: String, saveAsNewClip: Bool = false) {
         writeStringToPasteboard(transformed)
         if saveAsNewClip {
             var clip = ClipClassifier.classifyText(transformed, sourceAppName: "Smart Paste")
@@ -755,10 +965,10 @@ final class PastabilityController {
             insertOrBump(clip)
         }
         playSubtleFeedbackSound()
-        setCompleted("Smart Paste ready", symbol: "wand.and.stars")
+        setCompleted("Transformed", symbol: "wand.and.stars")
         onHideFullGallery?()
         if !islandPinnedOpen { onCollapseIsland?() }
-        performAutoPasteIfPossible(toastFallback: "Transformed text copied (⌘V)")
+        performAutoPasteIfPossible(toastFallback: "Copied. Press ⌘V to paste.")
     }
 
     func copyOnlyString(_ text: String, label: String = "Copied") {
@@ -769,7 +979,7 @@ final class PastabilityController {
     }
 
     func useSnippet(_ snippet: SnippetItem, copyOnly: Bool = false) {
-        let currentPB = NSPasteboard.general.string(forType: .string) ?? ""
+        let currentPB = pasteboard.string(forType: .string) ?? ""
         let expanded = snippet.expanded(clipboard: currentPB)
         if let idx = snippets.firstIndex(where: { $0.id == snippet.id }) {
             snippets[idx].useCount += 1
@@ -777,13 +987,13 @@ final class PastabilityController {
         }
         writeStringToPasteboard(expanded)
         playSubtleFeedbackSound()
-        setCompleted("Expanded snippet", symbol: "text.badge.star")
+        setCompleted("Snippet copied", symbol: "text.badge.star")
         if copyOnly {
-            toastHUD.show(message: "Copied expanded snippet", symbol: "text.badge.star")
+            toastHUD.show(message: "Snippet copied", symbol: "text.badge.star")
         } else {
             onHideFullGallery?()
             if !islandPinnedOpen { onCollapseIsland?() }
-            performAutoPasteIfPossible(toastFallback: "Snippet copied — press ⌘V")
+            performAutoPasteIfPossible(toastFallback: "Snippet copied. Press ⌘V to paste.")
         }
     }
 
@@ -791,6 +1001,7 @@ final class PastabilityController {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let b = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !b.isEmpty else { return }
+        if snippets.count >= LicenseConfig.freeSnippetLimit, !require(.snippets) { return }
         let s = SnippetItem(
             title: t,
             keyword: keyword.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -811,6 +1022,7 @@ final class PastabilityController {
     func deleteSnippet(_ snippet: SnippetItem) {
         snippets.removeAll { $0.id == snippet.id }
         persistSnippets()
+        offerUndo(UndoSnapshot(label: "Snippet deleted", restoredSnippet: snippet))
     }
 
     func copyMergedSelection(separator: String = "\n\n", saveMergedClip: Bool = false) {
@@ -845,6 +1057,7 @@ final class PastabilityController {
     }
 
     func enqueueItem(_ id: UUID) {
+        guard require(.pasteQueue) else { return }
         if !pasteQueue.contains(id) {
             pasteQueue.append(id)
             setCompleted("Queued (\(pasteQueue.count))", symbol: "list.number")
@@ -852,6 +1065,7 @@ final class PastabilityController {
     }
 
     func enqueueSelected() {
+        guard require(.pasteQueue) else { return }
         let ordered = filteredMatches.map(\.item.id).filter { selectedIDs.contains($0) }
         for id in ordered where !pasteQueue.contains(id) {
             pasteQueue.append(id)
@@ -874,13 +1088,13 @@ final class PastabilityController {
                 pasteItem(item)
                 let rem = pasteQueue.count
                 toastHUD.show(
-                    message: rem > 0 ? "Pasted — \(rem) left in queue (⌃⌘B)" : "Paste Queue complete ✓",
+                    message: rem > 0 ? "Pasted. \(rem) left in the queue." : "Pasted. That was the last one in the queue.",
                     symbol: rem > 0 ? "list.number" : "checkmark.seal.fill"
                 )
                 return
             }
         }
-        toastHUD.show(message: "Paste Queue is empty", symbol: "tray")
+        toastHUD.show(message: "The paste queue is empty", symbol: "tray")
     }
 
     private func triggerCopyPulse(for id: UUID) {
@@ -918,8 +1132,7 @@ final class PastabilityController {
                 writeStringToPasteboard(item.filePaths.joined(separator: "\n"))
             } else {
                 let urls = item.filePaths.map { URL(fileURLWithPath: $0) as NSURL }
-                let pb = NSPasteboard.general
-                suppressNextPasteboardChange = true
+                let pb = pasteboard
                 pb.clearContents()
                 pb.writeObjects(urls)
                 lastChangeCount = pb.changeCount
@@ -928,19 +1141,19 @@ final class PastabilityController {
             let text = plainTextOnly ? SmartPasteEngine.cleanPlainText(item.textContent) : item.textContent
             writeStringToPasteboard(text)
         }
+        clipboardItemID = item.id
     }
 
     private func writeStringToPasteboard(_ text: String) {
-        let pb = NSPasteboard.general
-        suppressNextPasteboardChange = true
+        clipboardItemID = nil
+        let pb = pasteboard
         pb.clearContents()
         pb.setString(text, forType: .string)
         lastChangeCount = pb.changeCount
     }
 
     private func writeImageToPasteboard(_ image: NSImage) {
-        let pb = NSPasteboard.general
-        suppressNextPasteboardChange = true
+        let pb = pasteboard
         pb.clearContents()
         pb.writeObjects([image])
         lastChangeCount = pb.changeCount
@@ -989,14 +1202,6 @@ final class PastabilityController {
         isSelectionMode = false
     }
 
-    func openInspector(for item: ClipItem) {
-        selectedItemID = item.id
-        isEditingSelectedClip = false
-        editTitleDraft = item.title
-        editBodyDraft = item.textContent
-        inspectorOpen = true
-    }
-
     func beginEditing(_ item: ClipItem) {
         selectedItemID = item.id
         editTitleDraft = item.title
@@ -1035,6 +1240,8 @@ final class PastabilityController {
 
     func insertOrBump(_ newItem: ClipItem) {
         if let existingIndex = items.firstIndex(where: { $0.contentHash == newItem.contentHash }) {
+            // Copied again, so it counts as new and moves back to the front.
+            items[existingIndex].createdAt = Date()
             items[existingIndex].lastUsedAt = Date()
             if items[existingIndex].sourceAppName == nil {
                 items[existingIndex].sourceAppName = newItem.sourceAppName
@@ -1066,13 +1273,15 @@ final class PastabilityController {
     }
 
     func deleteItem(_ item: ClipItem) {
-        recordUndo(label: "Deleted \"\(String(item.title.prefix(24)))\"", removed: [item])
+        let visible = filteredMatches.map(\.item.id)
+        recordUndo(label: "Clip deleted", removed: [item])
         items.removeAll { $0.id == item.id }
         selectedIDs.remove(item.id)
         pasteQueue.removeAll { $0 == item.id }
-        if islandExpandedClipID == item.id { islandExpandedClipID = nil }
         if qrPreviewClipID == item.id { qrPreviewClipID = nil }
-        if selectedItemID == item.id { selectedItemID = filteredMatches.first?.item.id }
+        if selectedItemID == item.id, let index = visible.firstIndex(of: item.id) {
+            selectedItemID = index + 1 < visible.count ? visible[index + 1] : visible.dropLast().last
+        }
         persist()
     }
 
@@ -1095,10 +1304,10 @@ final class PastabilityController {
             return true
         }
         guard !removed.isEmpty else {
-            toastHUD.show(message: "Nothing matching to clear", symbol: "sparkles")
+            toastHUD.show(message: "Nothing to clear", symbol: "sparkles")
             return
         }
-        let label = olderThanDays.map { "Cleared \(removed.count) > \($0)d" } ?? "Cleared \(removed.count) clips"
+        let label = olderThanDays.map { "Cleared \(removed.count) clips older than \($0) days" } ?? "Cleared \(removed.count) clips"
         recordUndo(label: label, removed: removed)
         let removedIDs = Set(removed.map(\.id))
         items.removeAll { removedIDs.contains($0.id) }
@@ -1108,8 +1317,14 @@ final class PastabilityController {
     }
 
     private func recordUndo(label: String, removed: [ClipItem]) {
+        offerUndo(UndoSnapshot(label: label, restoredItems: removed))
+    }
+
+    private func offerUndo(_ snapshot: UndoSnapshot) {
         undoDismissTask?.cancel()
-        latestUndo = UndoSnapshot(label: label, restoredItems: removed)
+        // The offer being replaced can no longer be undone, so its images can go.
+        latestUndo?.restoredItems.forEach { store.deleteImage(named: $0.imageFileName) }
+        latestUndo = snapshot
         undoDismissTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled else { return }
@@ -1126,6 +1341,12 @@ final class PastabilityController {
         undoDismissTask?.cancel()
         guard let snap = latestUndo else { return }
         latestUndo = nil
+        if let snippet = snap.restoredSnippet {
+            snippets.insert(snippet, at: 0)
+            persistSnippets()
+            setCompleted("Snippet restored", symbol: "arrow.uturn.backward.circle.fill")
+            return
+        }
         let existingIDs = Set(items.map(\.id))
         let toRestore = snap.restoredItems.filter { !existingIDs.contains($0.id) }
         items.append(contentsOf: toRestore)
@@ -1145,7 +1366,7 @@ final class PastabilityController {
         } catch {
             Self.logger.error("Backup failed: \(error.localizedDescription, privacy: .public)")
             activityState = .idle
-            toastHUD.show(message: "Backup failed (check Documents permission)", symbol: "exclamationmark.triangle")
+            toastHUD.show(message: "Backup failed. Check that Pastability can access Documents.", symbol: "exclamationmark.triangle")
         }
     }
 
@@ -1169,6 +1390,28 @@ final class PastabilityController {
     @concurrent
     private nonisolated func writeBackupInBackground(store: LocalVaultStore, items: [ClipItem]) async -> Bool {
         (try? store.writeBackup(items: items)) != nil
+    }
+
+    func restoreFromBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.directoryURL = store.backupDirectory
+        panel.message = "Choose a Pastability backup. Clips you already have are left alone."
+        panel.prompt = "Restore"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let restored = store.clipsToRestore(from: try store.readBackup(at: url), existing: items)
+            items.append(contentsOf: restored)
+            sortAndPersist()
+            toastHUD.show(
+                message: restored.isEmpty ? "Nothing to restore. You already have these clips." : "Restored \(restored.count) clips",
+                symbol: "clock.arrow.circlepath"
+            )
+        } catch {
+            Self.logger.error("Restore failed: \(error.localizedDescription, privacy: .public)")
+            toastHUD.show(message: "That file isn’t a Pastability backup", symbol: "exclamationmark.triangle")
+        }
     }
 
     func openBackupsFolder() {
@@ -1247,7 +1490,7 @@ final class PastabilityController {
                 lastUsedAt: now,
                 kind: .text,
                 title: "Welcome to Pastability",
-                textContent: "Scroll through your precision-machined clipboard drum, organize clips and dropped files into Workspaces, stage files for drag-and-drop, or press ⌘K for 27 developer & writing transforms.",
+                textContent: "Everything you copy lands here. Click a card to copy it, or drag it into any app. The paper card is the one Return pastes.",
                 sourceAppName: "Pastability",
                 isPinned: true,
                 tags: ["Welcome"],
@@ -1266,7 +1509,7 @@ final class PastabilityController {
                 createdAt: now.addingTimeInterval(-2400),
                 lastUsedAt: now.addingTimeInterval(-2400),
                 kind: .code,
-                title: "Smart URL Cleaner",
+                title: "let clean = SmartPasteEngine.apply(",
                 textContent: "let clean = SmartPasteEngine.apply(\n    .stripURLTracking,\n    to: copiedURL\n)",
                 sourceAppName: "Swift",
                 codeLanguage: "Swift"

@@ -1,0 +1,488 @@
+import AppKit
+import PastabilityCore
+import SwiftUI
+
+// MARK: - Keyboard
+
+/// Hosts invisible buttons that exist only for their keyboard shortcuts.
+struct KeyCommands<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        ZStack { content }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Clip shortcuts such as ⌘C overlap with text editing. When someone is working in a text field,
+/// the field wins.
+enum TextFocus {
+    private static var editor: NSTextView? { NSApp.keyWindow?.firstResponder as? NSTextView }
+
+    static func copied() -> Bool {
+        guard let editor, editor.selectedRange().length > 0 else { return false }
+        editor.copy(nil)
+        return true
+    }
+
+    static func undid() -> Bool {
+        guard let manager = editor?.undoManager, manager.canUndo else { return false }
+        manager.undo()
+        return true
+    }
+
+    static func selectedAll() -> Bool {
+        guard let editor, !editor.string.isEmpty else { return false }
+        editor.selectAll(nil)
+        return true
+    }
+
+    static func deletedToLineStart() -> Bool {
+        guard let editor, !editor.string.isEmpty else { return false }
+        editor.deleteToBeginningOfLine(nil)
+        return true
+    }
+}
+
+/// The shortcuts the island and the studio have in common.
+struct ClipKeyCommands: View {
+    let controller: PastabilityController
+    /// The clips in the order this surface shows them.
+    let matches: () -> [SearchMatch]
+    let onTransform: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var active: ClipItem? { controller.activeMatch(in: matches())?.item }
+
+    var body: some View {
+        KeyCommands {
+            // Arrow keys belong to the text editor while one is open.
+            if !controller.isComposing {
+                Button("") { move(-1) }.keyboardShortcut(.upArrow, modifiers: [])
+                Button("") { move(1) }.keyboardShortcut(.downArrow, modifiers: [])
+            }
+            Button("") { if !TextFocus.copied(), let active { controller.copyBackItem(active) } }
+                .keyboardShortcut("c", modifiers: .command)
+            Button("") { if let active { controller.pasteItem(active, plainTextOnly: true) } }
+                .keyboardShortcut(.return, modifiers: .shift)
+            Button("") { if active != nil { onTransform() } }
+                .keyboardShortcut("k", modifiers: .command)
+            Button("") { if let active { withAnimation(reduceMotion ? nil : Motion.glide) { controller.togglePin(active) } } }
+                .keyboardShortcut("p", modifiers: .command)
+            Button("") {
+                if !TextFocus.deletedToLineStart(), let active {
+                    withAnimation(reduceMotion ? nil : Motion.glide) { controller.deleteItem(active) }
+                }
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+            Button("") {
+                if controller.latestUndo != nil {
+                    withAnimation(reduceMotion ? nil : Motion.glide) { controller.undoLastDelete() }
+                } else {
+                    _ = TextFocus.undid()
+                }
+            }
+            .keyboardShortcut("z", modifiers: .command)
+        }
+    }
+
+    private func move(_ delta: Int) {
+        withAnimation(reduceMotion ? nil : Motion.glide) { controller.moveSelection(by: delta, in: matches()) }
+    }
+}
+
+// MARK: - Snippets
+
+struct SnippetList: View {
+    @Bindable var controller: PastabilityController
+    @Environment(\.slipTone) private var tone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let snippets = controller.filteredSnippets
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                if controller.showingNewSnippetComposer { SnippetComposer(controller: controller) }
+                ForEach(snippets) { snippet in
+                    SnippetRow(snippet: snippet, controller: controller)
+                }
+                if snippets.isEmpty && !controller.showingNewSnippetComposer {
+                    EmptyNote(
+                        title: controller.searchQuery.isEmpty ? "No snippets yet" : "No snippets match “\(controller.searchQuery)”",
+                        message: "Save text you type often, then paste it from here."
+                    ) {
+                        Button("New Snippet") {
+                            withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingNewSnippetComposer = true }
+                        }
+                        .buttonStyle(.slip(.primary))
+                    }
+                    .padding(.top, 60)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 2)
+            .padding(.bottom, 64)
+        }
+        .scrollIndicators(.never)
+    }
+}
+
+private struct SnippetRow: View {
+    let snippet: SnippetItem
+    let controller: PastabilityController
+    @StateObject private var hover = HoverState()
+    @Environment(\.slipTone) private var tone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(snippet.title).font(.system(size: 13, weight: .medium)).foregroundStyle(tone.text).lineLimit(1)
+                if !snippet.keyword.isEmpty {
+                    Text(snippet.keyword).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(tone.tertiary).fixedSize()
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 2) {
+                    SlipIconButton(symbol: "arrow.turn.down.left", label: "Paste Snippet", size: 26) { controller.useSnippet(snippet) }
+                    SlipIconButton(symbol: "square.on.square", label: "Copy Snippet", size: 26) { controller.useSnippet(snippet, copyOnly: true) }
+                    SlipIconButton(symbol: "trash", label: "Delete Snippet", isDanger: true, size: 26) {
+                        withAnimation(reduceMotion ? nil : Motion.glide) { controller.deleteSnippet(snippet) }
+                    }
+                }
+            }
+            .frame(height: 26)
+            Text(snippet.body)
+                .font(.system(size: 12))
+                .lineSpacing(2)
+                .foregroundStyle(tone.secondary)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.init(top: 8, leading: 13, bottom: 12, trailing: 8))
+        .background(hover.isOn ? tone.surfaceHover : tone.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .animation(reduceMotion ? nil : Motion.snap, value: hover.isOn)
+        .onHover { hover.isOn = $0 }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { controller.useSnippet(snippet) })
+    }
+}
+
+struct SnippetComposer: View {
+    @Bindable var controller: PastabilityController
+    @Environment(\.slipTone) private var tone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var canSave: Bool {
+        !controller.newSnippetTitle.trimmingCharacters(in: .whitespaces).isEmpty
+            && !controller.newSnippetBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        ComposerCard(title: "New Snippet") {
+            HStack(spacing: 8) {
+                TextField("Name", text: $controller.newSnippetTitle).fieldBox()
+                TextField("/shortcut", text: $controller.newSnippetKeyword).fieldBox().frame(width: 110)
+            }
+            TextEditor(text: $controller.newSnippetBody).fieldBox().frame(height: 96).accessibilityLabel("Snippet text")
+            HStack(spacing: 5) {
+                Text("Insert").font(.system(size: 11.5)).foregroundStyle(tone.tertiary)
+                ForEach(["date", "time", "uuid", "clipboard"], id: \.self) { name in
+                    Button(name) { controller.newSnippetBody += "{{\(name)}}" }
+                        .buttonStyle(.slip(size: .small))
+                        .help("Filled in each time you paste")
+                }
+            }
+            ComposerButtons(saveTitle: "Save Snippet", canSave: canSave, onCancel: close) {
+                let count = controller.snippets.count
+                controller.createSnippet(
+                    title: controller.newSnippetTitle, keyword: controller.newSnippetKeyword, body: controller.newSnippetBody
+                )
+                // Keep the draft if saving was refused, for example because the free limit is reached.
+                guard controller.snippets.count > count else { return }
+                controller.newSnippetTitle = ""
+                controller.newSnippetKeyword = ""
+                controller.newSnippetBody = ""
+                close()
+            }
+        }
+    }
+
+    private func close() {
+        withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingNewSnippetComposer = false }
+    }
+}
+
+struct NoteComposer: View {
+    @Bindable var controller: PastabilityController
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ComposerCard(title: "New Note") {
+            TextField("Title (optional)", text: $controller.quickNoteTitle).fieldBox()
+            TextEditor(text: $controller.quickNoteBody).fieldBox().frame(height: 84).focused($focused).accessibilityLabel("Note")
+            ComposerButtons(
+                saveTitle: "Save Note",
+                canSave: !controller.quickNoteBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                onCancel: close
+            ) {
+                controller.createQuickNote(title: controller.quickNoteTitle, body: controller.quickNoteBody)
+                controller.quickNoteTitle = ""
+                controller.quickNoteBody = ""
+                close()
+            }
+        }
+        .onAppear { focused = true }
+    }
+
+    private func close() {
+        withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingQuickNoteComposer = false }
+    }
+}
+
+struct WorkspaceComposer: View {
+    @Bindable var controller: PastabilityController
+    @FocusState private var focused: Bool
+    @Environment(\.slipTone) private var tone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let colors = [("Blue", "#2473D8"), ("Orange", "#E87E24"), ("Red", "#C9372C"), ("Green", "#2EC47A")]
+
+    var body: some View {
+        ComposerCard(title: "New Workspace") {
+            TextField("Name", text: $controller.newWorkspaceName).fieldBox().focused($focused).onSubmit(save)
+            HStack(spacing: 6) {
+                ForEach(colors, id: \.1) { name, hex in
+                    let isOn = controller.newWorkspaceColorHex == hex
+                    Button { controller.newWorkspaceColorHex = hex } label: {
+                        Circle()
+                            .fill(Color.workspace(hex))
+                            .frame(width: 16, height: 16)
+                            .overlay { if isOn { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white) } }
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(DipButtonStyle(depth: 0.8))
+                    .help(name)
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+            ComposerButtons(
+                saveTitle: "Add Workspace",
+                canSave: !controller.newWorkspaceName.trimmingCharacters(in: .whitespaces).isEmpty,
+                onCancel: close, onSave: save
+            )
+        }
+        .onAppear { focused = true }
+    }
+
+    private func save() {
+        let count = controller.workspaces.count
+        controller.createWorkspace(name: controller.newWorkspaceName, accentHex: controller.newWorkspaceColorHex)
+        guard controller.workspaces.count > count else { return }
+        controller.newWorkspaceName = ""
+        close()
+    }
+
+    private func close() {
+        withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingNewWorkspaceComposer = false }
+    }
+}
+
+private struct ComposerCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    @Environment(\.slipTone) private var tone
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title).font(.system(size: 14, weight: .heavy)).foregroundStyle(tone.text)
+            content
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tone.surfaceHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+private struct ComposerButtons: View {
+    let saveTitle: String
+    let canSave: Bool
+    let onCancel: () -> Void
+    let onSave: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button("Cancel", action: onCancel).buttonStyle(.slip())
+            Button(saveTitle, action: onSave).buttonStyle(.slip(.primary)).disabled(!canSave)
+        }
+    }
+}
+
+// MARK: - Floating tray
+
+/// Undo, multi-select and the paste queue, stacked above the bottom edge.
+struct FloatingTray: View {
+    let controller: PastabilityController
+    let isCompact: Bool
+    @Environment(\.slipTone) private var tone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var anim: Animation? { reduceMotion ? nil : Motion.glide }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let undo = controller.latestUndo {
+                bar {
+                    Text(undo.label).foregroundStyle(tone.text)
+                    Spacer(minLength: 12)
+                    Button("Undo") { withAnimation(anim) { controller.undoLastDelete() } }
+                        .buttonStyle(.slip(.primary, size: .small))
+                        .help("Undo (⌘Z)")
+                }
+            }
+            if controller.isSelectionMode { selectionBar }
+            if !controller.pasteQueue.isEmpty { queueBar }
+        }
+        .font(.system(size: 12.5))
+        .fixedSize(horizontal: !isCompact, vertical: true)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
+        .animation(anim, value: controller.latestUndo != nil)
+        .animation(anim, value: controller.isSelectionMode)
+        .animation(anim, value: controller.pasteQueue)
+    }
+
+    private var selectionBar: some View {
+        bar {
+            Text(controller.selectedIDs.isEmpty ? "Select clips" : "\(controller.selectedIDs.count) selected")
+                .foregroundStyle(tone.text)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            Spacer(minLength: 12)
+            Group {
+                SlipIconButton(symbol: "list.number", label: "Add to Paste Queue") { withAnimation(anim) { controller.enqueueSelected() } }
+                SlipIconButton(symbol: "pin", label: "Pin") { withAnimation(anim) { controller.pinSelected(true) } }
+                SlipIconButton(symbol: "trash", label: "Delete", isDanger: true) { withAnimation(anim) { controller.deleteSelected() } }
+                Button(controller.selectedIDs.count > 1 ? "Merge & Copy" : "Copy") { controller.copyMergedSelection() }
+                    .buttonStyle(.slip(.primary, size: .small))
+            }
+            .disabled(controller.selectedIDs.isEmpty)
+            SlipIconButton(symbol: "xmark", label: "Stop Selecting", shortcut: "Esc") { withAnimation(anim) { controller.clearSelection() } }
+        }
+    }
+
+    private var queueBar: some View {
+        bar {
+            Image(systemName: "list.number").foregroundStyle(tone.secondary).accessibilityHidden(true)
+            Text("\(controller.pasteQueue.count) queued").foregroundStyle(tone.text).monospacedDigit().contentTransition(.numericText())
+            if let next = controller.queuedClips.first {
+                Text("Next: \(next.displayTitle(concealed: controller.isConcealed(next)))")
+                    .foregroundStyle(tone.tertiary)
+                    .lineLimit(1)
+                    .frame(maxWidth: isCompact ? .infinity : 260, alignment: .leading)
+            }
+            Spacer(minLength: 8)
+            Button("Paste Next") { withAnimation(anim) { controller.pasteNextFromQueue() } }
+                .buttonStyle(.slip(.primary, size: .small))
+                .help("Paste the next clip in the queue (⌃⌘B)")
+            SlipIconButton(symbol: "xmark", label: "Clear Queue") { withAnimation(anim) { controller.clearQueue() } }
+        }
+    }
+
+    private func bar(@ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 6) { content() }
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .frame(minWidth: isCompact ? nil : 380)
+            .frame(height: 42)
+            .background {
+                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(tone.surfaceHover)
+                    .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(tone.hairline))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+// MARK: - Empty and menu pieces
+
+struct EmptyNote<Actions: View>: View {
+    let title: String
+    let message: String
+    @ViewBuilder let actions: Actions
+    @Environment(\.slipTone) private var tone
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(title).font(.system(size: 16, weight: .heavy)).foregroundStyle(tone.text)
+            Text(message).font(.system(size: 12.5)).foregroundStyle(tone.secondary)
+            actions.padding(.top, 10)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct NoClipsNote: View {
+    let controller: PastabilityController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if controller.isFiltering {
+            EmptyNote(title: "No clips match", message: "Try another word, or show everything.") {
+                Button("Show All Clips") { withAnimation(reduceMotion ? nil : Motion.glide) { controller.resetFilters() } }
+                    .buttonStyle(.slip(.primary))
+            }
+        } else {
+            EmptyNote(title: "Copy something to begin", message: "Text, links, images, colors and files you copy show up here.") { EmptyView() }
+        }
+    }
+}
+
+/// Dates, sort order and clean-up. Used by both surfaces.
+struct ViewOptionsMenu: View {
+    @Bindable var controller: PastabilityController
+
+    var body: some View {
+        Picker("Show", selection: $controller.dateRange) {
+            ForEach(DateRangeFilter.allCases) { Text($0.displayName).tag($0) }
+        }
+        .pickerStyle(.inline)
+        Picker("Sort By", selection: $controller.sortOrder) {
+            ForEach(ClipSortOrder.allCases) { Text($0.displayName).tag($0) }
+        }
+        .pickerStyle(.inline)
+        Divider()
+        Button("Select Clips") { controller.isSelectionMode = true }
+        Menu("Clear Unpinned Clips") {
+            Button("Older Than 7 Days") { controller.clearUnpinnedHistory(olderThanDays: 7) }
+            Button("Older Than 30 Days") { controller.clearUnpinnedHistory(olderThanDays: 30) }
+            Divider()
+            Button("All of Them", role: .destructive) { controller.clearUnpinnedHistory() }
+        }
+    }
+}
+
+/// Quiet reminder of the plan. Only shown in builds that sell licenses.
+struct PlanNote: View {
+    let controller: PastabilityController
+    @Environment(\.slipTone) private var tone
+
+    var body: some View {
+        switch controller.plan {
+        case .unrestricted, .pro:
+            EmptyView()
+        case .trial(let days):
+            Button(days == 1 ? "Last day" : "\(days) days left") { controller.showPlan() }
+                .buttonStyle(.slip(size: .small))
+                .help("Your Pro trial")
+        case .free:
+            Button("Get Pro") { controller.showPlan() }.buttonStyle(.slip(size: .small))
+        }
+    }
+}

@@ -2,206 +2,242 @@ import AppKit
 import PastabilityCore
 import SwiftUI
 
-enum PastabilityMotion {
-    static let fluid = Animation.spring(response: 0.32, dampingFraction: 0.90)
-    static let snappy = Animation.spring(response: 0.22, dampingFraction: 0.88)
-    static let stamp = Animation.spring(response: 0.28, dampingFraction: 0.74)
+enum Motion {
+    /// Hover, press and small state changes.
+    static let snap = Animation.spring(response: 0.22, dampingFraction: 0.82)
+    /// Panels, selection and layout.
+    static let glide = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    /// The folded corner. Slightly loose, like paper.
+    static let peel = Animation.spring(response: 0.32, dampingFraction: 0.58)
+    /// The notch stretching into the shelf, with a touch of give at the end.
+    static let unfold = Animation.spring(response: 0.42, dampingFraction: 0.78)
+    /// And back. Quicker, and it settles without a bounce.
+    static let fold = Animation.spring(response: 0.32, dampingFraction: 0.95)
 }
 
-enum PastabilityDateFormat {
-    private static let cardFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "MMM d · h:mm a"
-        return f
-    }()
+// MARK: - Color
 
-    private static let fullFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "EEE, MMM d, yyyy · h:mm:ss a"
-        return f
-    }()
-
-    private static let timeOnlyFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "h:mm a"
-        return f
-    }()
-
-    static func cardStamp(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) {
-            return "TODAY · \(timeOnlyFormatter.string(from: date))"
-        }
-        if Calendar.current.isDateInYesterday(date) {
-            return "YESTERDAY · \(timeOnlyFormatter.string(from: date))"
-        }
-        return cardFormatter.string(from: date).uppercased()
-    }
-
-    static func fullStamp(_ date: Date) -> String {
-        fullFormatter.string(from: date)
-    }
+enum Brand {
+    static let ink = Color(hex: 0x141312)
+    static let paper = Color(hex: 0xF6F3EC)
+    static let orange = Color(hex: 0xE87E24)
+    static let orangeDeep = Color(hex: 0x994C0C)
+    static let orangeLit = Color(hex: 0xF08D36)
+    static let cobalt = Color(hex: 0x2473D8)
+    static let crimson = Color(hex: 0xC9372C)
 }
 
-/// Custom SwiftUI Shape directly echoing the Pastability "Folded Copy-Slip P" logo:
-/// crisp rounded card with a 45° snipped top-right dog-ear corner.
-nonisolated struct DogEarCardShape: InsettableShape {
-    var cornerRadius: CGFloat = 14
-    var foldSize: CGFloat = 18
-    var insetAmount: CGFloat = 0
-
-    func inset(by amount: CGFloat) -> DogEarCardShape {
-        var copy = self
-        copy.insetAmount += amount
-        return copy
+extension Color {
+    nonisolated init(hex: UInt32) {
+        self.init(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
     }
 
-    func path(in rect: CGRect) -> Path {
-        let insetRect = rect.insetBy(dx: insetAmount, dy: insetAmount)
-        let r = min(cornerRadius, min(insetRect.width, insetRect.height) / 3)
-        let f = min(foldSize, min(insetRect.width, insetRect.height) / 3)
-        var p = Path()
-        p.move(to: CGPoint(x: insetRect.minX + r, y: insetRect.minY))
-        p.addLine(to: CGPoint(x: insetRect.maxX - f, y: insetRect.minY))
-        p.addLine(to: CGPoint(x: insetRect.maxX, y: insetRect.minY + f))
-        p.addLine(to: CGPoint(x: insetRect.maxX, y: insetRect.maxY - r))
-        p.addQuadCurve(to: CGPoint(x: insetRect.maxX - r, y: insetRect.maxY), control: CGPoint(x: insetRect.maxX, y: insetRect.maxY))
-        p.addLine(to: CGPoint(x: insetRect.minX + r, y: insetRect.maxY))
-        p.addQuadCurve(to: CGPoint(x: insetRect.minX, y: insetRect.maxY - r), control: CGPoint(x: insetRect.minX, y: insetRect.maxY))
-        p.addLine(to: CGPoint(x: insetRect.minX, y: insetRect.minY + r))
-        p.addQuadCurve(to: CGPoint(x: insetRect.minX + r, y: insetRect.minY), control: CGPoint(x: insetRect.minX, y: insetRect.minY))
-        p.closeSubpath()
-        return p
+    nonisolated init(_ color: ParsedColor) {
+        self.init(red: color.red, green: color.green, blue: color.blue, opacity: color.alpha)
+    }
+
+    static func workspace(_ hex: String) -> Color {
+        ClipClassifier.parseColor(hex).map { Color($0) } ?? Brand.cobalt
     }
 }
 
-/// Matching peeled corner triangle that folds inward on DogEarCardShape — straight from our logo mark.
-nonisolated struct DogEarFoldTriangle: Shape {
-    var foldSize: CGFloat = 18
+/// Everything that sits on a slip takes its colors from the slip's tone,
+/// so one view works on dark ink and on the lit paper of the selected clip.
+/// Text colors keep at least 4.5:1 contrast on every surface of their tone.
+nonisolated struct SlipTone: Sendable, Equatable {
+    let isPaper: Bool
+    let surface: Color
+    let surfaceHover: Color
+    let well: Color
+    let fill: Color
+    let fillHover: Color
+    let hairline: Color
+    let text: Color
+    let secondary: Color
+    let tertiary: Color
+    let link: Color
+    let danger: Color
+    let success: Color
 
-    func path(in rect: CGRect) -> Path {
-        let f = min(foldSize, min(rect.width, rect.height) / 3)
-        var p = Path()
-        p.move(to: CGPoint(x: rect.maxX - f, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX - f, y: rect.minY + f))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + f))
-        p.closeSubpath()
-        return p
-    }
-}
+    static let ink = SlipTone(
+        isPaper: false,
+        surface: Color(hex: 0x1E1C1A),
+        surfaceHover: Color(hex: 0x292623),
+        well: Color(hex: 0x0D0C0B),
+        fill: Color(hex: 0xF6F3EC).opacity(0.09),
+        fillHover: Color(hex: 0xF6F3EC).opacity(0.17),
+        hairline: Color(hex: 0xF6F3EC).opacity(0.10),
+        text: Color(hex: 0xF6F3EC),
+        secondary: Color(hex: 0xB8B1A7),
+        tertiary: Color(hex: 0x969087),
+        link: Color(hex: 0x7DB2F8),
+        danger: Color(hex: 0xF2877C),
+        success: Color(hex: 0x5FD49B)
+    )
 
-enum PastabilityTheme {
-    // Exact finalized Folded Copy-Slip P brand palette
-    static let archivalInk = Color(red: 20 / 255, green: 19 / 255, blue: 18 / 255)      // #141312
-    static let inkCharcoal = Color(red: 16 / 255, green: 16 / 255, blue: 18 / 255)      // #101012
-    static let studioPaper = Color(red: 246 / 255, green: 243 / 255, blue: 236 / 255)   // #F6F3EC
-    static let draftingPutty = Color(red: 234 / 255, green: 227 / 255, blue: 214 / 255) // #EAE3D6
-    static let warmDeskMauve = Color(red: 156 / 255, green: 139 / 255, blue: 142 / 255) // #9C8B8E
-    static let cobaltLabel = Color(red: 36 / 255, green: 115 / 255, blue: 216 / 255)    // #2473D8
-    static let craftOrange = Color(red: 232 / 255, green: 126 / 255, blue: 36 / 255)    // #E87E24
-    static let shearCrimson = Color(red: 201 / 255, green: 55 / 255, blue: 44 / 255)    // #C9372C
-    static let emeraldMint = Color(red: 46 / 255, green: 196 / 255, blue: 122 / 255)
+    static let paper = SlipTone(
+        isPaper: true,
+        surface: Color(hex: 0xF6F3EC),
+        surfaceHover: Color(hex: 0xF6F3EC),
+        well: Color(hex: 0xE9E4D9),
+        fill: Color(hex: 0x141312).opacity(0.07),
+        fillHover: Color(hex: 0x141312).opacity(0.14),
+        hairline: Color(hex: 0x141312).opacity(0.13),
+        text: Color(hex: 0x141312),
+        secondary: Color(hex: 0x5A544D),
+        tertiary: Color(hex: 0x6E675F),
+        link: Color(hex: 0x1B5CB0),
+        danger: Color(hex: 0xB02E24),
+        success: Color(hex: 0x18704A)
+    )
 
-    // Obsidian pure-black darkroom surfaces
-    static let obsidianCanvas = Color.black
-    static let obsidianCard = Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
-    static let obsidianCardHover = Color(red: 24 / 255, green: 24 / 255, blue: 28 / 255)
-    static let obsidianElevated = Color(red: 29 / 255, green: 29 / 255, blue: 34 / 255)
-
-    static func surface(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.black : studioPaper
-    }
-
-    static func chromeSurface(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255) : Color(red: 241 / 255, green: 236 / 255, blue: 226 / 255)
-    }
-
-    static func cardSurface(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? obsidianCard : Color.white
-    }
-
-    static func subtleSurface(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? obsidianElevated : draftingPutty
-    }
-
-    static func primaryText(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? studioPaper : archivalInk
-    }
-
-    static func secondaryText(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? warmDeskMauve.opacity(0.92) : Color(red: 92 / 255, green: 86 / 255, blue: 80 / 255)
-    }
-
-    static func border(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.10) : archivalInk.opacity(0.22)
-    }
-
-    static func strongBorder(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.22) : archivalInk.opacity(0.82)
-    }
-
-    static func badgeColor(for kind: ClipKind) -> Color {
+    func syntax(_ kind: SyntaxTokenKind) -> Color {
         switch kind {
-        case .text: warmDeskMauve
-        case .link: cobaltLabel
-        case .code: Color(red: 148 / 255, green: 104 / 255, blue: 240 / 255)
-        case .color: craftOrange
-        case .image: emeraldMint
-        case .screenshot: shearCrimson
-        case .file: cobaltLabel
+        case .plain: text
+        case .keyword: isPaper ? Color(hex: 0xA34B06) : Color(hex: 0xF2A05C)
+        case .string: success
+        case .comment: tertiary
+        case .number: link
+        case .typeName: isPaper ? Color(hex: 0x7A5600) : Color(hex: 0xF2CC78)
         }
     }
 
-    static func foldColor(for item: ClipItem, isSelected: Bool) -> Color {
-        if item.isPinned { return craftOrange }
-        if isSelected { return cobaltLabel }
-        switch item.kind {
-        case .screenshot: return shearCrimson
-        case .link, .file: return cobaltLabel
-        case .color: return craftOrange
-        case .image: return emeraldMint
-        default: return warmDeskMauve.opacity(0.55)
-        }
-    }
-
-    static func syntaxColor(for kind: SyntaxTokenKind, scheme: ColorScheme) -> Color {
-        switch kind {
-        case .plain: studioPaper
-        case .keyword: craftOrange
-        case .string: emeraldMint
-        case .comment: warmDeskMauve.opacity(0.75)
-        case .number: Color(red: 108 / 255, green: 176 / 255, blue: 255 / 255)
-        case .typeName: Color(red: 242 / 255, green: 204 / 255, blue: 120 / 255)
-        }
-    }
-
-    static func highlightedAttributedString(for code: String, scheme: ColorScheme, fontSize: CGFloat = 11.0) -> AttributedString {
+    func highlighted(code: String, size: CGFloat) -> AttributedString {
         var result = AttributedString()
         for token in SyntaxHighlighter.tokenize(code) {
             var part = AttributedString(token.text)
-            part.foregroundColor = syntaxColor(for: token.kind, scheme: scheme)
-            part.font = .system(size: fontSize, weight: token.kind == .keyword ? .semibold : .regular, design: .monospaced)
+            part.foregroundColor = syntax(token.kind)
+            part.font = .system(size: size, design: .monospaced)
             result.append(part)
         }
         return result
     }
 
-    static func keywordHighlighted(_ text: String, terms: [String], scheme: ColorScheme) -> AttributedString {
-        var attr = AttributedString(text)
-        guard !terms.isEmpty else { return attr }
-        let lower = text.lowercased()
-        for rawTerm in terms where rawTerm.count >= 2 {
-            let term = rawTerm.lowercased()
-            var searchStart = lower.startIndex
-            while searchStart < lower.endIndex,
-                  let range = lower.range(of: term, range: searchStart..<lower.endIndex) {
-                if let attrStart = AttributedString.Index(range.lowerBound, within: attr),
-                   let attrEnd = AttributedString.Index(range.upperBound, within: attr) {
-                    attr[attrStart..<attrEnd].backgroundColor = craftOrange.opacity(0.35)
-                    attr[attrStart..<attrEnd].foregroundColor = studioPaper
+    /// Marks search terms the way a highlighter pen would.
+    func marked(_ source: String, terms: [String]) -> AttributedString {
+        var result = AttributedString(source)
+        for term in terms where term.count >= 2 {
+            var start = source.startIndex
+            while let range = source.range(of: term, options: .caseInsensitive, range: start..<source.endIndex) {
+                if let marked = Range(range, in: result) {
+                    result[marked].backgroundColor = Color(hex: 0xE87E24).opacity(isPaper ? 0.38 : 0.34)
                 }
-                searchStart = range.upperBound
+                start = range.upperBound
             }
         }
-        return attr
+        return result
+    }
+}
+
+private nonisolated struct SlipToneKey: EnvironmentKey {
+    static let defaultValue = SlipTone.ink
+}
+
+extension EnvironmentValues {
+    nonisolated var slipTone: SlipTone {
+        get { self[SlipToneKey.self] }
+        set { self[SlipToneKey.self] = newValue }
+    }
+}
+
+// MARK: - The folded corner
+
+/// A rounded rectangle whose top-right corner can be folded over, like the slip in the logo.
+/// `peel` runs from 0 (flat) to 1 (fully folded).
+nonisolated struct SlipShape: Shape {
+    var radius: CGFloat
+    var fold: CGFloat
+    var peel: CGFloat
+
+    var animatableData: CGFloat {
+        get { peel }
+        set { peel = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let limit = min(rect.width, rect.height) / 2
+        let r = min(radius, limit)
+        let cut = min(r + (fold - r) * peel, limit)
+        // Flat: the control point sits in the corner. Folded: it sits on the diagonal, making a straight cut.
+        let control = CGPoint(x: rect.maxX - cut / 2 * peel, y: rect.minY + cut / 2 * peel)
+
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + cut), control: control)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.maxY - r), radius: r, startAngle: .zero, endAngle: .degrees(90), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.maxY - r), radius: r, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The part of the corner that folded over.
+nonisolated struct SlipFlap: Shape {
+    var radius: CGFloat
+    var fold: CGFloat
+    var peel: CGFloat
+
+    var animatableData: CGFloat {
+        get { peel }
+        set { peel = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard peel > 0.02 else { return Path() }
+        let limit = min(rect.width, rect.height) / 2
+        let r = min(radius, limit)
+        let cut = min(r + (fold - r) * peel, limit)
+        let top = CGPoint(x: rect.maxX - cut, y: rect.minY)
+        let side = CGPoint(x: rect.maxX, y: rect.minY + cut)
+        let middle = CGPoint(x: (top.x + side.x) / 2, y: (top.y + side.y) / 2)
+        let tip = CGPoint(
+            x: middle.x + (top.x - middle.x) * peel,
+            y: middle.y + (side.y - middle.y) * peel
+        )
+        var path = Path()
+        path.move(to: top)
+        path.addArc(tangent1End: tip, tangent2End: side, radius: cut * 0.22)
+        path.addLine(to: side)
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Dates
+
+enum ClipDate {
+    static func short(_ date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if let weekAgo = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)), date >= weekAgo, date < now {
+            return date.formatted(.dateTime.weekday(.wide))
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.month(.abbreviated).day())
+        }
+        return date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    /// Short enough for a card: "now", "6m", "3h", then the day.
+    static func age(_ date: Date, now: Date = Date()) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        if minutes < 1 { return "now" }
+        if minutes < 60 { return "\(minutes)m" }
+        if Calendar.current.isDate(date, inSameDayAs: now) { return "\(minutes / 60)h" }
+        return short(date, now: now)
+    }
+
+    static func full(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
     }
 }

@@ -83,7 +83,7 @@ public enum SmartActionID: String, CaseIterable, Identifiable, Sendable {
     public var symbolName: String {
         switch self {
         case .cleanPDFBreaks: "text.alignleft"
-        case .stripURLTracking: "link.badge.minus"
+        case .stripURLTracking: "scissors"
         case .plainTextClean: "sparkles"
         case .redactSecrets: "eye.slash"
         case .uppercase, .lowercase, .titleCase, .sentenceCase, .camelCase, .snakeCase, .kebabCase: "textformat"
@@ -178,32 +178,25 @@ public struct SnippetItem: Identifiable, Codable, Sendable, Equatable {
 }
 
 public enum SensitiveDataDetector {
-    private static let patterns: [(name: String, regex: String)] = [
-        ("API Key", #"(?:sk|pk|rk)_(?:live|test|proj|ant)_[A-Za-z0-9_\-]{12,}"#),
-        ("OpenAI / Anthropic Key", #"sk-[A-Za-z0-9_\-]{20,}"#),
-        ("GitHub Token", #"gh[pousr]_[A-Za-z0-9]{20,}"#),
-        ("AWS Access Key", #"AKIA[0-9A-Z]{16}"#),
-        ("JWT Token", #"eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"#),
-        ("Bearer Secret", #"Bearer\s+[A-Za-z0-9_\-\.=]{18,}"#)
-    ]
+    private static let patterns: [NSRegularExpression] = [
+        #"(?:sk|pk|rk)_(?:live|test|proj|ant)_[A-Za-z0-9_\-]{12,}"#, // Stripe-style API keys
+        #"sk-[A-Za-z0-9_\-]{20,}"#, // OpenAI and Anthropic keys
+        #"gh[pousr]_[A-Za-z0-9]{20,}"#, // GitHub tokens
+        #"AKIA[0-9A-Z]{16}"#, // AWS access keys
+        #"eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"#, // JWTs
+        #"Bearer\s+[A-Za-z0-9_\-\.=]{18,}"# // Bearer secrets
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
 
     public static func containsSensitiveSecret(_ text: String) -> Bool {
         guard text.count >= 16 else { return false }
         let ns = text as NSString
         let range = NSRange(location: 0, length: ns.length)
-        for p in patterns {
-            if let rx = try? NSRegularExpression(pattern: p.regex),
-               rx.firstMatch(in: text, range: range) != nil {
-                return true
-            }
-        }
-        return false
+        return patterns.contains { $0.firstMatch(in: text, range: range) != nil }
     }
 
     public static func redact(_ text: String) -> String {
         var result = text
-        for p in patterns {
-            guard let rx = try? NSRegularExpression(pattern: p.regex) else { continue }
+        for rx in patterns {
             let ns = result as NSString
             let matches = rx.matches(in: result, range: NSRange(location: 0, length: ns.length))
             for m in matches.reversed() {

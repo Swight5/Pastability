@@ -6,14 +6,14 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BIN_PATH="$PROJECT_DIR/.build/release/Pastability"
 APP_BUNDLE="${INSTALL_DIR:-/Applications}/Pastability.app"
 
-if [[ ! -x "$BIN_PATH" ]]; then
-  echo "Release binary not found; compiling Pastability..."
-  (cd "$PROJECT_DIR" && swift build -c release --product Pastability)
-fi
+# Always build, so an older binary is never packaged by mistake.
+(cd "$PROJECT_DIR" && swift build -c release --product Pastability)
 
-# Quit any running Pastability instance before replacing the bundle
-pkill -x Pastability 2>/dev/null || true
-sleep 0.3
+# Quit the running app before replacing it. Building into another folder leaves it alone.
+if [[ -z "${INSTALL_DIR:-}" ]]; then
+  pkill -x Pastability 2>/dev/null || true
+  sleep 0.3
+fi
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
@@ -51,13 +51,13 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.0.0</string>
+    <string>5.0.0</string>
     <key>CFBundleSupportedPlatforms</key>
     <array>
         <string>MacOSX</string>
     </array>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>7</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>

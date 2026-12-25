@@ -3,50 +3,53 @@
 </p>
 
 <p align="center">
-  <strong>Local-first macOS clipboard studio, top-left Dynamic Island scroll drum, workspaces, and file drop vault.</strong><br/>
-  Pure Swift 6 · Zero external dependencies · Everything stays on your Mac.
+  <strong>Everything you copy, kept on your Mac.</strong><br/>
+  A clipboard history for macOS 14 and later. Swift 6, no dependencies, no network access.
 </p>
 
----
+<p align="center">
+  <img src="docs/studio.png" alt="The studio: a sidebar of kinds and workspaces beside a grid of saved clips" width="820" />
+</p>
 
-## Highlights
+## What it does
 
-* **Top-Left Pure-Black Dynamic Island (Notch & Atoll Friendly):** Collapses to a compact `32 × 32` logo badge at the top-left corner (`x = 8`) so it blocks nothing and never overlaps center-notch tools like Atoll. Hover, click, drag files onto the icon, or press `⌃⌘V` to unfurl.
-* **Machine-Craft Scroll Drum:** Pure `#000000` scroll gallery with calibrated Vernier rails and GPU-composited `.visualEffect` scaling — cards shrink cleanly toward the edges and expand large and crisp in the center focal bay. Also includes a Full Studio Gallery (`⤢`) with Horizontal Cover-Flow Carousel, Grid, and Compact List views.
-* **Workspaces & Interactive File Drop Vault:** Organize clips and staged files across `All`, `Work`, `Dev`, `Design`, `Drops`, or custom color-coded Workspaces. Drag files, folders, or images directly onto the logo or island to stage them, drag them right back out into any app, reveal in Finder, or 1-click compress to `.zip`.
-* **Rich Multi-Format Support:** Text (with live keyword highlights & inline editing), Images & Screenshots (thumbnails + on-device Apple Vision OCR indexing), Files (Finder icons + file sizes), Code (syntax-highlighted), Links (tracking stripper), Colors (Hex / RGB / HSL swatches), and Quick Scratchpad Notes.
-* **Keyword + Typo-Tolerant + On-Device Semantic Search:** Supports natural concept recall (`flight` → boarding pass, `invoice` → receipt), fuzzy typo tolerance, date ranges (`All Time`, `Today`, `7d`, `30d`, `Archive`), sort modes, and search operators (`app:safari`, `tag:work`, `type:code`, `is:pinned`).
-* **27 Smart Paste & Developer Transforms (`⌘K`):** Clean broken PDF line breaks, strip URL tracking params (`utm_*`, `fbclid`, `gclid`…), mask API keys & secrets, decode JWT claims, Base64 & URL encode/decode, convert Unix timestamps, CSV → Markdown table, pretty/minify JSON, case conversions, SHA-256 hash, and local on-device summarization.
-* **Dynamic Snippets Library:** Create reusable templates with live variables (`{{date}}`, `{{iso_date}}`, `{{time}}`, `{{uuid}}`, `{{clipboard}}`) that expand automatically on paste.
-* **Offline QR Code Handoff:** Turn any copied URL, text, or Wi-Fi snippet into a scannable QR code using local `CoreImage` to transfer straight to your iPhone.
-* **Secret Shield & Privacy:** Auto-blurs detected API keys, JWTs, and bearer tokens with 1-tap masked copy; ignores concealed password-manager clipboard events; zero network requests.
-* **Sequential Paste Queue (`⌃⌘B`), Multi-Select Merge & 8s Undo (`⌘Z`):** Queue multiple clips to paste one-by-one, merge selected clips, or undo any delete/clear immediately.
+* **The shelf.** Point at the notch, or press `⌃⌘V`, and it stretches into a gallery of everything you copied, day by day. Scroll it with any mouse. Click a card to copy it, double-click to paste it. While another notch app is running, the shelf sits beside the notch as a small tab.
+* **Drag in, drag out.** Drag cards into any app, several at once if you select them. Drag files to the notch to keep them, zip them or send them with AirDrop.
+* **Paste without opening anything.** `⌃⌘1` to `⌃⌘9` paste your nine latest clips.
+* **The studio.** The full window, with a sidebar for kinds, workspaces and tags, three layouts (carousel, grid and list) and a details panel.
+* **Every part of the logo means something.** White paper is the clip Return will paste, with its blue copy behind it. A folded orange corner means pinned. A red dash marks what is on the clipboard now.
+* **Search.** Finds words, near-misses and related ideas, including text inside images. Also accepts `app:safari`, `tag:work`, `type:code` and `is:pinned`.
+* **Transforms (`⌘K`).** 27 of them: clean up PDF line breaks, strip tracking from links, format JSON, decode JWTs, turn CSV into a table and more.
+* **Paste queue.** Line up several clips, then paste them in order with `⌃⌘B`.
+* **Snippets.** Reusable text with `{{date}}`, `{{time}}`, `{{uuid}}` and `{{clipboard}}` filled in as you paste.
+* **Insights.** What you save, where it comes from and what you reuse.
+* **Private by design.** API keys and tokens stay hidden until you reveal them. Password managers are ignored. Nothing leaves your Mac.
+* **Backups.** Save and restore from Settings. Backups hold clips and their text, but not image files.
 
----
+<p align="center">
+  <img src="docs/shelf.png" alt="The shelf hanging from the notch, with a row of clip cards" width="820" />
+</p>
 
-## Keyboard Shortcuts
+## Shortcuts
 
-| Shortcut | Action |
+| Keys | Action |
 |---|---|
-| `⌃⌘V` / `⌃⌘N` | Toggle Top-Left Pastability Island |
-| `⌃⌘T` | Interactive Screen Region OCR (Apple Vision) |
-| `⌃⌘B` | Paste Next Clip from Sequential Paste Queue |
-| `⌘K` | Smart Paste & 27 Developer/Writing Transforms |
-| `⌘C` / `↩` | Copy Back / Paste Selected Clip |
-| `⌘Z` | Undo Recent Delete or Clear |
-| `Esc` | Collapse Island |
+| `⌃⌘V` or `⌃⌘N` | Open or close the shelf |
+| `⌃⌘1` to `⌃⌘9` | Paste a recent clip |
+| `⌃⌘G` | Open or close the studio |
+| `⌃⌘T` | Copy text from an area of the screen |
+| `⌃⌘B` | Paste the next clip in the queue |
+| `↩` / `⌘C` | Paste / copy the selected clip |
+| `←` / `→` | Move through the cards |
+| `Space` | Open the selected card (shelf) |
+| `⌘K` | Transform the selected clip |
+| `⌘I` | Show details (studio) |
+| `⌘Z` | Undo a delete |
+| `Esc` | Step back, then close |
 
----
+## Install from source
 
-## Install
-
-### Download Prebuilt Release
-Download the latest `Pastability-v3.0.0-macOS-arm64.zip` from [Releases](../../releases), unzip it, and move `Pastability.app` into `/Applications`.
-
-> Because the release is ad-hoc signed, if macOS Gatekeeper prompts on first launch, right-click `Pastability.app` → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Pastability.app`).
-
-### Build from Source (macOS 14+, Swift 6.2+)
-Requires only Apple Command Line Tools (`swift`) — no Xcode project required:
+You need Apple's Command Line Tools with Swift 6.2 or later. Xcode isn't required.
 
 ```bash
 git clone https://github.com/Swight5/Pastability.git
@@ -56,15 +59,38 @@ swift run PastabilitySelfTest
 open /Applications/Pastability.app
 ```
 
----
+The app is ad-hoc signed. If macOS blocks a copy you downloaded, open **System Settings → Privacy & Security** and choose **Open Anyway**.
 
-## Project Structure
+## Free, Pro and licensing
 
-* `Sources/PastabilityCore/` — `Sendable` models (`ClipItem`, `WorkspaceItem`, `SnippetItem`), `SemanticSearchEngine`, `SmartPasteEngine` (27 transforms + `SensitiveDataDetector`), `SyntaxHighlighter`, and `LocalVaultStore`.
-* `Sources/PastabilityApp/` — Native AppKit + SwiftUI Top-Left Island (`NotchShelfController`, `TopLeftIslandView`), Full Studio Gallery (`HistoryPanelView`), `VisionOCRService`, `QRCodeGenerator`, `GlobalHotkeyManager`, `ScreenshotWatcher`, and `PreferencesView`.
-* `Tests/PastabilityCoreTests/` — Core engine verification suite (`27` assertions).
-* `logo-kit/` — Finalized Folded Copy-Slip P vector masters, `AppIcon.icns`, monochrome menu-bar icons, and `BRAND_SPEC.md`.
+Licensing is **off** until you create a signing key. Without one, every feature is unlocked and the app never asks for a license.
+
+1. Create your key once: `swift run PastabilityLicense keygen`. The private key is saved in `~/Library/Application Support/Pastability Signing`. Back it up and never commit it.
+2. Set `purchaseURL` in `Sources/PastabilityCore/Licensing.swift` to your checkout page. The Buy button stays hidden until you do.
+3. Rebuild with `./scripts/install-app.sh`. New installs now get a 14-day trial, then move to Free.
+4. For each sale, run `swift run PastabilityLicense issue "Customer Name"` and send the key it prints.
+
+Licenses are checked on the customer's Mac with an Ed25519 signature, so no server is needed.
+
+| | Free | Pro |
+|---|---|---|
+| Clips, search, pins, text from images | Unlimited | Unlimited |
+| Transforms | 6 | 27 |
+| Snippets | 10 | Unlimited |
+| Paste queue, your own workspaces, Insights | | Included |
+
+Nothing is deleted or hidden when a trial ends.
+
+## Project layout
+
+* `Sources/PastabilityCore`: clips, search, transforms, licensing, insights and storage
+* `Sources/PastabilityApp`: the shelf, studio, settings and welcome window
+* `Sources/PastabilityLicense`: the seller's command-line tool
+* `Tests/PastabilityCoreTests`: checks run by `swift run PastabilitySelfTest`
+* `logo-kit`: logo, icons and brand notes
+
+Development builds can draw every screen with made-up clips, without touching your own: `swift run Pastability --snapshots <folder>`. `--check-capture` tests capture, drops and ZIPs, `--check-shelf` drives the shelf’s window with a made-up pointer, and `--check-typing` needs the keyboard for a moment.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

@@ -24,6 +24,19 @@ public enum ClipKind: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
+    /// For one clip: "Link saved".
+    public var singularName: String {
+        switch self {
+        case .text: "Text"
+        case .link: "Link"
+        case .code: "Code"
+        case .color: "Color"
+        case .image: "Image"
+        case .screenshot: "Screenshot"
+        case .file: "File"
+        }
+    }
+
     public var symbolName: String {
         switch self {
         case .text: "doc.plaintext"

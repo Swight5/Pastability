@@ -1,4 +1,5 @@
 import AppKit
+import PastabilityCore
 import SwiftUI
 
 @main
@@ -9,18 +10,24 @@ struct PastabilityMain {
 
     static func main() {
         let app = NSApplication.shared
+        #if DEBUG
+        if DebugSnapshots.runIfRequested() { return }
+        #endif
         app.delegate = sharedDelegate
         app.run()
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let controller = PastabilityController()
+    private let controller = PastabilityController(store: .forThisLaunch, pasteboard: .forThisLaunch)
     private var fullGallery: HistoryPanelController?
-    private var topLeftIsland: NotchShelfController?
+    private var shelf: NotchShelfController?
     private var hotkeys: GlobalHotkeyManager?
     private var statusItem: NSStatusItem?
     private var preferencesWindow: NSWindow?
+    private var settingsTabs: SettingsTabController?
+    private var welcomeWindow: NSWindow?
+    private var registeredQuickPaste: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller.applyDockVisibility()
@@ -28,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let gallery = HistoryPanelController(controller: controller)
         let island = NotchShelfController(controller: controller)
         self.fullGallery = gallery
-        self.topLeftIsland = island
+        self.shelf = island
 
         controller.onToggleIsland = { [weak island] in island?.togglePinnedOpen() }
         controller.onExpandIsland = { [weak island] activate in island?.expand(activateForTyping: activate) }
@@ -36,7 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onToggleFullGallery = { [weak gallery] in gallery?.toggle() }
         controller.onHideFullGallery = { [weak gallery] in gallery?.hide() }
         controller.onOpenPreferences = { [weak self] in self?.openPreferences() }
+        controller.onSettingsChanged = { [weak self] in self?.applySettings() }
+        DragExports.clear()
 
+        NSApp.mainMenu = makeMainMenu()
         setupStatusBarItem()
         island.start()
         controller.startMonitoring()
@@ -45,28 +55,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             switch action {
             case .toggleHistory, .toggleNotch:
-                self.topLeftIsland?.togglePinnedOpen()
+                self.toggleIsland()
+            case .toggleStudio:
+                self.fullGallery?.toggle()
             case .captureOCR:
                 self.controller.triggerInteractiveScreenOCR()
             case .pasteNextQueued:
                 self.controller.pasteNextFromQueue()
+            case .quickPaste(let number):
+                self.controller.quickPaste(number)
             }
         }
-        hk.registerDefaults()
+        #if DEBUG
+        // For watching a test copy without taking the keyboard or shortcuts from anyone.
+        if ProcessInfo.processInfo.environment["PASTABILITY_QUIET"] != nil {
+            controller.islandPinnedOpen = true
+            shelf?.expand()
+            return
+        }
+        #endif
         self.hotkeys = hk
+        applySettings()
 
-        // Open the Top-Left Black Island smoothly on launch so you immediately see it cleanly in the top-left corner
-        island.expand(activateForTyping: true, fromHover: false)
+        if !controller.settings.hasSeenWelcome {
+            openWelcome()
+        } else if !wasOpenedAtLogin {
+            island.expand(activateForTyping: true)
+        }
+    }
+
+    /// Starting with the Mac should be quiet, so the shelf only opens when someone opened the app.
+    private var wasOpenedAtLogin: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == kAEOpenApplication
+            && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    private func applySettings() {
+        shelf?.refresh()
+        if registeredQuickPaste != controller.settings.quickPasteEnabled {
+            registeredQuickPaste = controller.settings.quickPasteEnabled
+            hotkeys?.registerDefaults(quickPaste: controller.settings.quickPasteEnabled)
+        }
+    }
+
+    /// With the shelf turned off, its shortcut opens the studio instead.
+    private func toggleIsland() {
+        if controller.settings.notchShelfEnabled {
+            shelf?.togglePinnedOpen()
+        } else {
+            fullGallery?.toggle()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         hotkeys?.unregisterAll()
-        topLeftIsland?.stop()
+        shelf?.stop()
         controller.stopMonitoring()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        topLeftIsland?.expand(activateForTyping: true)
+        if controller.settings.notchShelfEnabled {
+            shelf?.expand(activateForTyping: true)
+        } else {
+            fullGallery?.show()
+        }
         return true
     }
 
@@ -83,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 button.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "Pastability")
             }
-            button.toolTip = "Pastability Top-Left Island (⌃⌘V)"
+            button.toolTip = "Pastability"
         }
 
         let menu = NSMenu()
@@ -94,16 +147,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openPreferences() {
         if preferencesWindow == nil {
-            let hosting = NSHostingController(rootView: PreferencesView(controller: controller))
-            let win = NSWindow(contentViewController: hosting)
-            win.title = "Pastability Preferences"
+            let tabs = SettingsTabController(controller: controller)
+            let win = NSWindow(contentViewController: tabs)
+            win.setContentSize(SettingsTabController.paneSize)
             win.styleMask = [.titled, .closable, .miniaturizable]
+            win.toolbarStyle = .preference
+            settingsTabs = tabs
             win.isReleasedWhenClosed = false
             win.center()
             self.preferencesWindow = win
         }
+        settingsTabs?.showCurrentTab()
+        preferencesWindow?.title = controller.settingsTab.title
         NSApp.activate(ignoringOtherApps: true)
         preferencesWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func openWelcome() {
+        let view = WelcomeView(controller: controller) { [weak self] in self?.welcomeWindow?.close() }
+        let hosting = NSHostingController(rootView: view)
+        hosting.safeAreaRegions = []  // The view draws under the title bar, so don't add room for it.
+        let win = NSWindow(contentViewController: hosting)
+        win.title = "Welcome to Pastability"
+        win.styleMask = [.titled, .closable, .fullSizeContentView]
+        win.titleVisibility = .hidden
+        win.titlebarAppearsTransparent = true
+        win.isMovableByWindowBackground = true
+        win.isReleasedWhenClosed = false
+        win.delegate = self
+        win.center()
+        welcomeWindow = win
+        NSApp.activate(ignoringOtherApps: true)
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Main menu
+
+    /// Text fields only answer ⌘X, ⌘V and friends when an Edit menu defines them.
+    private func makeMainMenu() -> NSMenu {
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+            return item
+        }
+        func item(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = target
+            return item
+        }
+
+        let menu = NSMenu()
+        menu.addItem(submenu("Pastability", [
+            item("About Pastability", #selector(menuAbout), target: self),
+            .separator(),
+            item("Settings…", #selector(menuOpenPrefs), ",", target: self),
+            .separator(),
+            item("Hide Pastability", #selector(NSApplication.hide(_:)), "h"),
+            item("Quit Pastability", #selector(menuQuit), "q", target: self)
+        ]))
+        menu.addItem(submenu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a")
+        ]))
+        menu.addItem(submenu("Clips", [
+            item("Open Shelf", #selector(menuToggleIsland), "v", [.control, .command], target: self),
+            item("Open Studio", #selector(menuOpenFullGallery), "g", [.control, .command], target: self),
+            item("Copy Text from Screen", #selector(menuTriggerOCR), "t", [.control, .command], target: self),
+            item("Paste Next in Queue", #selector(menuPasteNextQueue), "b", [.control, .command], target: self)
+        ]))
+        menu.addItem(submenu("Window", [
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Close", #selector(NSWindow.performClose(_:)), "w")
+        ]))
+        return menu
+    }
+
+    @objc private func menuAbout() {
+        controller.settingsTab = .about
+        openPreferences()
+    }
+}
+
+extension AppDelegate: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        guard notification.object as? NSWindow === welcomeWindow else { return }
+        controller.updateSettings { $0.hasSeenWelcome = true }
+        welcomeWindow = nil
     }
 }
 
@@ -111,23 +248,23 @@ extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let openIsland = NSMenuItem(title: "Toggle Top-Left Black Island", action: #selector(menuToggleIsland), keyEquivalent: "v")
+        let openIsland = NSMenuItem(title: "Open Shelf", action: #selector(menuToggleIsland), keyEquivalent: "v")
         openIsland.keyEquivalentModifierMask = [.control, .command]
         openIsland.target = self
         menu.addItem(openIsland)
 
-        let openFull = NSMenuItem(title: "Open Full Studio Gallery", action: #selector(menuOpenFullGallery), keyEquivalent: "g")
+        let openFull = NSMenuItem(title: "Open Studio", action: #selector(menuOpenFullGallery), keyEquivalent: "g")
         openFull.keyEquivalentModifierMask = [.control, .command]
         openFull.target = self
         menu.addItem(openFull)
 
-        let ocrItem = NSMenuItem(title: "Extract Text from Screen (OCR)", action: #selector(menuTriggerOCR), keyEquivalent: "t")
+        let ocrItem = NSMenuItem(title: "Copy Text from Screen", action: #selector(menuTriggerOCR), keyEquivalent: "t")
         ocrItem.keyEquivalentModifierMask = [.control, .command]
         ocrItem.target = self
         menu.addItem(ocrItem)
 
         let queueTitle = controller.pasteQueue.isEmpty
-            ? "Paste Next in Queue (Empty)"
+            ? "Paste Next in Queue"
             : "Paste Next in Queue (\(controller.pasteQueue.count) left)"
         let queueItem = NSMenuItem(title: queueTitle, action: #selector(menuPasteNextQueue), keyEquivalent: "b")
         queueItem.keyEquivalentModifierMask = [.control, .command]
@@ -137,16 +274,16 @@ extension AppDelegate: NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let recentHeader = NSMenuItem(title: "Recent Clips (Click to Copy Back)", action: nil, keyEquivalent: "")
+        let recentHeader = NSMenuItem(title: "Recent Clips", action: nil, keyEquivalent: "")
         recentHeader.isEnabled = false
         menu.addItem(recentHeader)
 
-        for clip in controller.items.prefix(8) {
-            let stamp = PastabilityDateFormat.cardStamp(clip.createdAt)
-            let displayTitle = controller.isClipSensitive(clip) ? "•••••• (Protected Secret)" : String(clip.title.prefix(36))
-            let label = (clip.isPinned ? "★ " : "") + displayTitle + "  [\(stamp)]"
+        for clip in controller.quickPasteItems.prefix(8) {
+            let title = clip.displayTitle(concealed: controller.isClipSensitive(clip))
+            let label = title.count > 44 ? title.prefix(44).trimmingCharacters(in: .whitespaces) + "…" : title
             let clipMenu = NSMenuItem(title: label, action: #selector(menuPasteRecent(_:)), keyEquivalent: "")
             clipMenu.representedObject = clip.id
+            clipMenu.image = NSImage(systemSymbolName: clip.isPinned ? "pin.fill" : clip.kind.symbolName, accessibilityDescription: nil)
             clipMenu.target = self
             menu.addItem(clipMenu)
         }
@@ -154,18 +291,18 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
 
         let pauseItem = NSMenuItem(
-            title: controller.isPaused ? "Resume Clipboard Capture" : "Pause Clipboard Capture",
+            title: controller.isPaused ? "Resume Saving Clips" : "Pause Saving Clips",
             action: #selector(menuTogglePause),
             keyEquivalent: ""
         )
         pauseItem.target = self
         menu.addItem(pauseItem)
 
-        let backupItem = NSMenuItem(title: "Backup Now to Documents", action: #selector(menuBackupNow), keyEquivalent: "")
+        let backupItem = NSMenuItem(title: "Back Up Now", action: #selector(menuBackupNow), keyEquivalent: "")
         backupItem.target = self
         menu.addItem(backupItem)
 
-        let prefsItem = NSMenuItem(title: "Preferences…", action: #selector(menuOpenPrefs), keyEquivalent: ",")
+        let prefsItem = NSMenuItem(title: "Settings…", action: #selector(menuOpenPrefs), keyEquivalent: ",")
         prefsItem.target = self
         menu.addItem(prefsItem)
 
@@ -177,7 +314,7 @@ extension AppDelegate: NSMenuDelegate {
     }
 
     @objc private func menuToggleIsland() {
-        topLeftIsland?.togglePinnedOpen()
+        toggleIsland()
     }
 
     @objc private func menuOpenFullGallery() {
@@ -203,7 +340,7 @@ extension AppDelegate: NSMenuDelegate {
     @objc private func menuTogglePause() {
         controller.isPaused.toggle()
         controller.toastHUD.show(
-            message: controller.isPaused ? "Clipboard capture paused" : "Clipboard capture resumed",
+            message: controller.isPaused ? "Paused. New copies won’t be saved." : "Saving clips again",
             symbol: controller.isPaused ? "pause.circle.fill" : "play.circle.fill"
         )
     }
@@ -218,5 +355,30 @@ extension AppDelegate: NSMenuDelegate {
 
     @objc private func menuQuit() {
         NSApp.terminate(nil)
+    }
+}
+
+extension LocalVaultStore {
+    /// The real vault, except in development builds that point somewhere else for testing.
+    static var forThisLaunch: LocalVaultStore {
+        #if DEBUG
+        if let path = ProcessInfo.processInfo.environment["PASTABILITY_VAULT"] {
+            let base = URL(fileURLWithPath: path, isDirectory: true)
+            return LocalVaultStore(baseDirectory: base, backupDirectory: base.appendingPathComponent("Backups"))
+        }
+        #endif
+        return LocalVaultStore()
+    }
+}
+
+extension NSPasteboard {
+    /// The real clipboard, except in development builds using a test vault.
+    static var forThisLaunch: NSPasteboard {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PASTABILITY_VAULT"] != nil {
+            return NSPasteboard(name: NSPasteboard.Name("com.pastability.test"))
+        }
+        #endif
+        return .general
     }
 }

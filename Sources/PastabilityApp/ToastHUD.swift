@@ -9,25 +9,7 @@ final class ToastHUD {
         dismissTask?.cancel()
         panel?.close()
 
-        let view = HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(PastabilityTheme.craftOrange)
-            Text(message)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(PastabilityTheme.studioPaper)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(
-            Capsule()
-                .fill(PastabilityTheme.archivalInk)
-                .overlay(Capsule().stroke(PastabilityTheme.studioPaper.opacity(0.22), lineWidth: 1.5))
-        )
-        .shadow(color: .black.opacity(0.28), radius: 10, x: 0, y: 6)
-        .padding(12)
-
-        let hosting = NSHostingView(rootView: view)
+        let hosting = NSHostingView(rootView: ToastView(message: message, symbol: symbol))
         let fitting = hosting.fittingSize
 
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -61,7 +43,7 @@ final class ToastHUD {
         }
 
         dismissTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(1650))
+            try? await Task.sleep(for: .milliseconds(1900))
             guard !Task.isCancelled else { return }
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.22
@@ -73,5 +55,38 @@ final class ToastHUD {
                 }
             })
         }
+    }
+}
+
+struct ToastView: View {
+    let message: String
+    let symbol: String
+    private let tone = SlipTone.paper
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        HStack(spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .heavy))
+                .foregroundStyle(Brand.ink)
+                .frame(width: 24, height: 24)
+                .background(Brand.orange, in: Circle())
+                .overlay(Circle().stroke(Brand.ink, lineWidth: 1.5))
+            Text(message).foregroundStyle(tone.text)
+        }
+        .font(.system(size: 13, weight: .bold, design: .rounded))
+        .symbolRenderingMode(.monochrome)
+        .padding(.leading, 10)
+        .padding(.trailing, 17)
+        .frame(height: 42)
+        .background {
+            ZStack {
+                shape.fill(Brand.cobalt).overlay(shape.stroke(Brand.ink, lineWidth: 2)).offset(x: -4, y: -4)
+                shape.fill(tone.surface).overlay(shape.stroke(Brand.ink, lineWidth: 2))
+            }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
+        }
+        .padding(24)
     }
 }

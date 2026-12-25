@@ -1,5 +1,13 @@
 import Foundation
 
+/// Where the shelf lives at the top of the screen.
+public enum ShelfPlacement: String, Codable, Sendable, CaseIterable {
+    /// In the notch, or beside it while another notch app is running.
+    case automatic
+    case notch
+    case beside
+}
+
 public struct PastabilitySettings: Codable, Sendable, Equatable {
     public var maxHistoryCount: Int
     public var notchShelfEnabled: Bool
@@ -13,6 +21,9 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
     public var playSubtleSounds: Bool
     public var excludedBundleIDs: [String]
     public var lastBackupDate: Date?
+    public var hasSeenWelcome: Bool
+    public var shelfPlacement: ShelfPlacement
+    public var quickPasteEnabled: Bool
 
     public static let defaultExcludedBundleIDs: [String] = [
         "com.1password.1password",
@@ -27,7 +38,7 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         case maxHistoryCount, notchShelfEnabled, islandAutoExpandOnHover
         case watchDesktopScreenshots, watchDownloadsScreenshots, autoBackupToDocuments
         case autoPasteOnSelect, showDockIcon, blurSensitiveClips, playSubtleSounds
-        case excludedBundleIDs, lastBackupDate
+        case excludedBundleIDs, lastBackupDate, hasSeenWelcome, shelfPlacement, quickPasteEnabled
     }
 
     public init(
@@ -42,7 +53,10 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         blurSensitiveClips: Bool = true,
         playSubtleSounds: Bool = false,
         excludedBundleIDs: [String] = defaultExcludedBundleIDs,
-        lastBackupDate: Date? = nil
+        lastBackupDate: Date? = nil,
+        hasSeenWelcome: Bool = false,
+        shelfPlacement: ShelfPlacement = .automatic,
+        quickPasteEnabled: Bool = true
     ) {
         self.maxHistoryCount = maxHistoryCount
         self.notchShelfEnabled = notchShelfEnabled
@@ -56,6 +70,9 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         self.playSubtleSounds = playSubtleSounds
         self.excludedBundleIDs = excludedBundleIDs
         self.lastBackupDate = lastBackupDate
+        self.hasSeenWelcome = hasSeenWelcome
+        self.shelfPlacement = shelfPlacement
+        self.quickPasteEnabled = quickPasteEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,6 +89,10 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         self.playSubtleSounds = try c.decodeIfPresent(Bool.self, forKey: .playSubtleSounds) ?? false
         self.excludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .excludedBundleIDs) ?? Self.defaultExcludedBundleIDs
         self.lastBackupDate = try c.decodeIfPresent(Date.self, forKey: .lastBackupDate)
+        // A settings file from before the welcome window belongs to someone who already knows the app.
+        self.hasSeenWelcome = try c.decodeIfPresent(Bool.self, forKey: .hasSeenWelcome) ?? true
+        self.shelfPlacement = (try? c.decodeIfPresent(ShelfPlacement.self, forKey: .shelfPlacement)) ?? .automatic
+        self.quickPasteEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickPasteEnabled) ?? true
     }
 }
 
@@ -89,6 +110,7 @@ public final class LocalVaultStore: Sendable {
     public let snippetsFileURL: URL
     public let workspacesFileURL: URL
     public let settingsFileURL: URL
+    public let licenseFileURL: URL
     public let backupDirectory: URL
 
     public init(baseDirectory: URL? = nil, backupDirectory: URL? = nil) {
@@ -104,6 +126,7 @@ public final class LocalVaultStore: Sendable {
         self.snippetsFileURL = appSupport.appendingPathComponent("snippets.json")
         self.workspacesFileURL = appSupport.appendingPathComponent("workspaces.json")
         self.settingsFileURL = appSupport.appendingPathComponent("settings.json")
+        self.licenseFileURL = appSupport.appendingPathComponent("license.json")
         self.backupDirectory = docsBackup
 
         try? fm.createDirectory(at: appSupport, withIntermediateDirectories: true)
@@ -166,6 +189,20 @@ public final class LocalVaultStore: Sendable {
         try data.write(to: settingsFileURL, options: .atomic)
     }
 
+    public func loadLicenseRecord() -> LicenseRecord? {
+        guard let data = try? Data(contentsOf: licenseFileURL) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(LicenseRecord.self, from: data)
+    }
+
+    public func saveLicenseRecord(_ record: LicenseRecord) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(record).write(to: licenseFileURL, options: .atomic)
+    }
+
     public func saveImageData(_ pngData: Data, id: UUID) throws -> String {
         let fileName = "\(id.uuidString).png"
         let destination = imagesDirectory.appendingPathComponent(fileName)
@@ -204,5 +241,31 @@ public final class LocalVaultStore: Sendable {
         let data = try encoder.encode(payload)
         try data.write(to: url, options: .atomic)
         return url
+    }
+
+    public func readBackup(at url: URL) throws -> VaultBackupPayload {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(VaultBackupPayload.self, from: Data(contentsOf: url))
+    }
+
+    /// The clips from a backup that are not already in the vault.
+    /// Backups hold no image files, so an image clip comes back only if its picture is still
+    /// on disk or its recognized text can stand in for it.
+    public func clipsToRestore(from payload: VaultBackupPayload, existing: [ClipItem]) -> [ClipItem] {
+        var ids = Set(existing.map(\.id))
+        var hashes = Set(existing.map(\.contentHash))
+        return payload.items.compactMap { clip in
+            guard !ids.contains(clip.id), !hashes.contains(clip.contentHash) else { return nil }
+            var clip = clip
+            if let fileName = clip.imageFileName,
+               !FileManager.default.fileExists(atPath: imageURL(for: fileName).path) {
+                clip.imageFileName = nil
+                if (clip.ocrText ?? "").isEmpty { return nil }
+            }
+            ids.insert(clip.id)
+            hashes.insert(clip.contentHash)
+            return clip
+        }
     }
 }

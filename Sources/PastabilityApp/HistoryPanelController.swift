@@ -46,16 +46,16 @@ final class HistoryPanelController {
                 backing: .buffered,
                 defer: false
             )
-            w.title = "Pastability Gallery"
+            w.title = "Pastability Studio"
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
             w.isMovableByWindowBackground = true
-            w.minSize = NSSize(width: 780, height: 520)
+            w.minSize = NSSize(width: 860, height: 520)
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             w.isReleasedWhenClosed = false
             w.backgroundColor = .clear
             w.contentView = NSHostingView(
-                rootView: HistoryPanelView(
+                rootView: StudioView(
                     controller: controller,
                     onClose: { [weak self] in self?.hide() }
                 )

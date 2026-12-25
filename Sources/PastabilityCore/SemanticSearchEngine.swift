@@ -6,6 +6,13 @@ public struct SearchMatch: Sendable {
     public let score: Double
     public let matchedSemantically: Bool
     public let highlightedTerms: [String]
+
+    public init(item: ClipItem, score: Double = 1, matchedSemantically: Bool = false, highlightedTerms: [String] = []) {
+        self.item = item
+        self.score = score
+        self.matchedSemantically = matchedSemantically
+        self.highlightedTerms = highlightedTerms
+    }
 }
 
 public struct ParsedSearchQuery: Sendable {

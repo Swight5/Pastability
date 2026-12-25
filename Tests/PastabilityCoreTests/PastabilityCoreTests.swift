@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PastabilityCore
 
@@ -125,6 +126,77 @@ struct PastabilitySelfTest {
         let backupURL = try store.writeBackup(items: reloaded)
         assertCheck(FileManager.default.fileExists(atPath: backupURL.path), "Writes Documents backup JSON")
 
+        // 7. Restore: adds what is missing, never duplicates, drops images that no longer exist
+        let lostImage = ClipItem(kind: .image, title: "Lost", imageFileName: "missing.png", contentHash: "lost")
+        let readableImage = ClipItem(kind: .image, title: "Readable", ocrText: "Gate B14", imageFileName: "missing2.png", contentHash: "readable")
+        let otherClip = ClipClassifier.classifyText("Only in the backup")
+        let payload = try store.readBackup(at: store.writeBackup(items: [sample, otherClip, lostImage, readableImage]))
+        let restored = store.clipsToRestore(from: payload, existing: [sample])
+        assertCheck(restored.map(\.title) == ["Only in the backup", "Readable"], "Restores only missing, usable clips")
+        assertCheck(restored.last?.imageFileName == nil, "Drops references to image files that are gone")
+        assertCheck(store.clipsToRestore(from: payload, existing: [sample] + restored).isEmpty, "Restoring twice adds nothing")
+
+        // 8. Settings from older versions skip the welcome window
+        assertCheck(!store.loadSettings().hasSeenWelcome, "New installs see the welcome window")
+        try Data("{\"maxHistoryCount\":1000}".utf8).write(to: store.settingsFileURL)
+        assertCheck(store.loadSettings().hasSeenWelcome, "Existing users skip the welcome window")
+
+        // 9. Licensing
+        let signingKey = Curve25519.Signing.PrivateKey()
+        let publicKey = signingKey.publicKey.rawRepresentation.base64EncodedString()
+        let license = License(licensee: "Ada Lovelace", issuedAt: Date(timeIntervalSince1970: 1_766_491_200))
+        let key = try LicenseCodec.issue(license, signedWith: signingKey)
+        assertCheck(try LicenseCodec.verify(key, publicKeyBase64: publicKey) == license, "Verifies a genuine license")
+        let wrapped = "  " + key.prefix(40) + "\n" + key.dropFirst(40) + "\n"
+        assertCheck((try? LicenseCodec.verify(wrapped, publicKeyBase64: publicKey)) == license, "Accepts a key wrapped by an email client")
+
+        let forged = try LicenseCodec.issue(license, signedWith: Curve25519.Signing.PrivateKey())
+        assertCheck(licenseError(forged, publicKey) == .badSignature, "Rejects a license signed by someone else")
+        let otherPayload = try LicenseCodec.issue(License(licensee: "Mallory"), signedWith: signingKey).split(separator: ".")[1]
+        let parts = key.split(separator: ".")
+        assertCheck(licenseError("\(parts[0]).\(otherPayload).\(parts[2])", publicKey) == .badSignature, "Rejects an edited license")
+        assertCheck(licenseError("hello", publicKey) == .malformed, "Rejects text that is not a license")
+
+        let start = Date(timeIntervalSince1970: 1_766_491_200)
+        func status(day: Double, key: String? = nil, publicKey: String? = publicKey) -> PlanStatus {
+            .evaluate(
+                record: LicenseRecord(trialStartedAt: start, licenseKey: key),
+                publicKeyBase64: publicKey,
+                now: start.addingTimeInterval(day * 86_400)
+            )
+        }
+        assertCheck(status(day: 0) == .trial(daysLeft: 14), "Trial starts with 14 days")
+        assertCheck(status(day: 13.9) == .trial(daysLeft: 1), "Trial still runs on the last day")
+        assertCheck(status(day: 14) == .free, "Trial ends after 14 days")
+        assertCheck(status(day: -30) == .trial(daysLeft: 14), "Moving the clock back never extends the trial past 14 days")
+        assertCheck(status(day: 99, key: key) == .pro(license), "A license outlives the trial")
+        assertCheck(status(day: 99, key: forged) == .free, "A forged license does not unlock Pro")
+        assertCheck(status(day: 99, publicKey: nil) == .unrestricted, "Builds without a public key lock nothing")
+        assertCheck(!PlanStatus.free.hasPro && PlanStatus.trial(daysLeft: 1).hasPro, "Trial includes Pro, Free does not")
+
+        // 10. Insights
+        let day: TimeInterval = 86_400
+        let noon = Calendar.current.startOfDay(for: Date()).addingTimeInterval(day / 2)
+        let summary = InsightsSummary(items: [
+            ClipItem(createdAt: noon, kind: .text, title: "a", textContent: "a", sourceAppName: "Safari", pasteCount: 3),
+            ClipItem(createdAt: noon, kind: .text, title: "b", textContent: "b", sourceAppName: "Safari"),
+            ClipItem(createdAt: noon.addingTimeInterval(-day), kind: .text, title: "c", textContent: "c", sourceAppName: "Mail", pasteCount: 5),
+            ClipItem(createdAt: noon.addingTimeInterval(-40 * day), kind: .text, title: "d", textContent: "d")
+        ], now: noon)
+        assertCheck(summary.days.count == 14 && summary.days.suffix(2).map(\.count) == [1, 2], "Counts clips per day, oldest first")
+        assertCheck(summary.pasteCount == 8 && summary.reusedClipCount == 2, "Totals pastes and reused clips")
+        assertCheck(summary.topSources.map(\.name) == ["Safari", "Mail"], "Ranks source apps")
+        assertCheck(summary.mostReused.map(\.title) == ["c", "a"], "Ranks most reused clips")
+
         print("ALL PASTABILITY CORE CHECKS PASSED.")
+    }
+
+    static func licenseError(_ key: String, _ publicKey: String) -> LicenseError? {
+        do {
+            _ = try LicenseCodec.verify(key, publicKeyBase64: publicKey)
+            return nil
+        } catch {
+            return error as? LicenseError
+        }
     }
 }
