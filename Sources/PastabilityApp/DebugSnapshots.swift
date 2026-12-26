@@ -82,6 +82,7 @@ enum DebugSnapshots {
 
     /// Drives the real shelf window with a made-up pointer: hovering, leaving, clicking away and dragging files to the notch.
     private static func checkShelfWindow() {
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return print("SKIP: The screen is off, so nothing animates") }
         NSApp.setActivationPolicy(.accessory)
         let vault = FileManager.default.temporaryDirectory.appendingPathComponent("pastability-shelf-\(UUID().uuidString)")
         let drag = NSPasteboard.withUniqueName()
@@ -216,8 +217,10 @@ enum DebugSnapshots {
         controller.islandPinnedOpen = true
         shelf.expand()
         wait(0.6)
-        let cards = controller.shelfMatches.map(\.item)
-        let first = at(18 + 60, layout.barHeight + 46 + 26 + 60), second = NSPoint(x: first.x + ShelfCard.size.width + 12, y: first.y)
+        let cards = controller.shelfMatches.map(\.item).filter { !$0.isPinned }
+        // The newest clip is in the middle, the next one to its right.
+        let stageY = layout.barHeight + 40 + ShelfLayout.stageHeight / 2
+        let first = at(layout.shelfWidth / 2, stageY), second = at(layout.shelfWidth / 2 + ShelfLayout.stage.position(at: 1), stageY)
         mouse(.leftMouseDown, first)
         mouse(.leftMouseDragged, NSPoint(x: first.x + 1, y: first.y))
         check("A slight wobble isn’t a drag", handed.isEmpty)
@@ -225,6 +228,40 @@ enum DebugSnapshots {
         mouse(.leftMouseDragged, NSPoint(x: first.x + 30, y: first.y - 30))
         mouse(.leftMouseUp, NSPoint(x: first.x + 30, y: first.y - 30))
         check("Dragging a card picks up that clip, once", handed.map { $0.map(\.id) } == [[cards[0].id]])
+        // The stage: clicking brings a card to the middle, and scrolling picks the one that arrives there.
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.contentSize.height > 100 { return scroll }
+            return view.subviews.lazy.compactMap(scrollView).first
+        }
+        let order = controller.shelfMatches.map(\.item), start = order.firstIndex { $0.id == cards[0].id } ?? 0, pitch = ShelfLayout.stage.pitch
+        func soon(_ name: String, _ passes: () -> Bool) {
+            for _ in 0..<40 where !passes() { wait(0.1) }
+            check(name, passes())
+        }
+        func click(_ point: NSPoint) { mouse(.leftMouseDown, point); mouse(.leftMouseUp, point) }
+        if let scroll = scrollView(in: content) {
+            func offset() -> CGFloat { scroll.contentView.bounds.minX }
+            soon("The newest clip starts in the middle") { abs(offset() - CGFloat(start) * pitch) < 1 }
+            click(second); wait(0.1)
+            soon("Clicking a small card copies it and brings it to the middle") { controller.selectedItemID == cards[1].id
+                && controller.clipboardItemID == cards[1].id && abs(offset() - CGFloat(start + 1) * pitch) < 1 }
+            click(at(layout.shelfWidth / 2 + ShelfLayout.stage.position(at: 2), stageY)); wait(0.1)
+            soon("So does clicking one farther out") { controller.selectedItemID == cards[3].id && abs(offset() - CGFloat(start + 3) * pitch) < 1 }
+            click(at(layout.shelfWidth / 2 - ShelfLayout.stage.position(at: 1), stageY)); wait(0.1)
+            soon("And one on the left") { controller.selectedItemID == cards[2].id }
+            let driver = StageDriver.inside(scroll.documentView)
+            driver?.swipe(by: CGFloat(start + 5) * pitch - 30 - offset())
+            soon("Scrolling picks the card that arrives in the middle") { controller.selectedItemID == cards[5].id }
+            driver?.letGo()
+            soon("Letting go centers the nearest card") { abs(offset() - CGFloat(start + 5) * pitch) < 1 && controller.selectedItemID == cards[5].id }
+            scroll.contentView.scroll(to: .zero)
+            soon("Nothing but a swipe can move the row") { abs(offset() - CGFloat(start + 5) * pitch) < 1 && controller.selectedItemID == cards[5].id }
+            for _ in 0..<5 { withAnimation(Motion.glide) { controller.moveShelf(by: -1) } }
+            wait(0.1)
+            soon("Wheel clicks and arrows move one card each") { controller.selectedItemID == cards[0].id && abs(offset() - CGFloat(start) * pitch) < 1 }
+        } else {
+            check("The stage scrolls", false)
+        }
         controller.isSelectionMode = true
         controller.selectedIDs = [cards[0].id, cards[1].id]
         wait(0.2)
@@ -268,15 +305,15 @@ enum DebugSnapshots {
         check("Files dropped on “Keep here” are saved", drop(files.map { $0 as NSURL }, at: keep, hasFiles: true)
             && !(targets.last is ShelfDropView) && files.allSatisfy { file in controller.items.contains { $0.filePaths == [file.path] } })
         check("The drop panels go away", controller.incomingDrag == nil)
-        check("Text dropped on the shelf is saved", drop(["dropped on the shelf" as NSString], at: at(390, 150), hasFiles: false)
+        check("Text dropped on the shelf is saved", drop(["dropped on the shelf" as NSString], at: at(350, 150), hasFiles: false)
             && controller.items.contains { $0.textContent == "dropped on the shelf" })
         let gap = folder.appendingPathComponent("gap.txt")
         try? "test".write(to: gap, atomically: true, encoding: .utf8)
-        check("A drop beside the panels is kept too", drop([gap as NSURL], at: at(390, 14), hasFiles: true)
+        check("A drop beside the panels is kept too", drop([gap as NSURL], at: at(350, 14), hasFiles: true)
             && targets.last is ShelfDropView && controller.items.contains { $0.filePaths == [gap.path] } && controller.incomingDrag == nil)
         let count = controller.items.count
         controller.isDraggingOut = true
-        check("A card dropped back on the shelf isn’t saved again", !drop([gap as NSURL], at: at(390, 14), hasFiles: true) && controller.items.count == count)
+        check("A card dropped back on the shelf isn’t saved again", !drop([gap as NSURL], at: at(350, 14), hasFiles: true) && controller.items.count == count)
         controller.isDraggingOut = false
         controller.incomingDrag = nil
         controller.islandPinnedOpen = false
@@ -295,22 +332,40 @@ enum DebugSnapshots {
             if !panel.performKeyEquivalent(with: event) { panel.sendEvent(event) }
             wait(0.12)
         }
+        /// Waits for the result, since a busy Mac takes longer to get there.
+        func soon(_ name: String, _ passes: () -> Bool) {
+            for _ in 0..<30 where !passes() { wait(0.1) }
+            check(name, passes())
+        }
         shelf.expand()
         controller.islandPinnedOpen = true
         wait(0.5)
-        let first = controller.activeMatch(in: controller.shelfMatches)?.item.id
+        let order = controller.shelfMatches.map(\.item), pinned = order.count(where: \.isPinned)
+        func middle() -> ClipItem? { controller.shelfActive(in: controller.shelfMatches)?.item }
+        soon("Opens with the newest clip in the middle") { pinned > 0 && middle()?.id == order[pinned].id }
         press("\u{F703}", code: 124, flags: [.numericPad, .function])
-        check("Right arrow moves to the next card", controller.activeMatch(in: controller.shelfMatches)?.item.id == controller.shelfMatches[1].item.id && first == controller.shelfMatches[0].item.id)
+        soon("Right arrow moves to the next card") { middle()?.id == order[pinned + 1].id }
         press(" ", code: 49)
-        check("Space opens the card", controller.shelfPanel == .detail)
+        soon("Space opens the card") { controller.shelfPanel == .detail }
         press("\u{1B}", code: 53)
-        check("Esc goes back to the gallery", controller.shelfPanel == nil && controller.islandIsExpanded)
+        soon("Esc goes back to the gallery") { controller.shelfPanel == nil && controller.islandIsExpanded }
         press("p", code: 35, flags: .command)
-        check("⌘P pins the card", controller.shelfMatches[1].item.isPinned)
+        soon("⌘P pins the card, which moves to the pinned side") { middle()?.id == order[pinned + 1].id && middle()?.isPinned == true
+            && controller.shelfMatches.prefix(pinned + 1).allSatisfy(\.item.isPinned) }
+
+        press("g", code: 5, flags: .command)
+        soon("⌘G shows every gallery") { controller.shelfShowsGalleries }
+        for _ in 0..<2 { press("\u{F703}", code: 124, flags: [.numericPad, .function]) }
+        soon("Arrows move along the stacks") { controller.centeredGallery == .kind(.text) }
+        press("\r", code: 36)
+        soon("Return opens the gallery in the middle") { !controller.shelfShowsGalleries && controller.gallery == .kind(.text)
+            && !controller.shelfMatches.isEmpty && controller.shelfMatches.allSatisfy { $0.item.kind == .text } }
+        press("\u{1B}", code: 53)
+        soon("Esc goes back to all clips") { controller.gallery == .all && controller.islandIsExpanded }
 
         press("\u{1B}", code: 53)
         wait(0.6)
-        check("Esc closes the shelf", !controller.islandIsExpanded && !controller.islandPinnedOpen)
+        soon("Esc closes the shelf") { !controller.islandIsExpanded && !controller.islandPinnedOpen }
     }
 
     /// Opens the shelf the way ⌃⌘V does and types. This needs the keyboard for a moment, so it waits until nobody is using the Mac.
@@ -397,23 +452,33 @@ enum DebugSnapshots {
         // Order and the clipboard marker
         copyElsewhere("older clip")
         copyElsewhere("newer clip")
-        check("Newest clip comes first", controller.shelfMatches.first?.item.textContent == "newer clip")
+        check("The newest clip is in the middle", controller.shelfActive(in: controller.shelfMatches)?.item.textContent == "newer clip")
         check("Marks what is on the clipboard", controller.items.first { $0.id == controller.clipboardItemID }?.textContent == "newer clip")
         let count = controller.items.count
         copyElsewhere("older clip")
-        check("Copying something again moves it to the front", controller.shelfMatches.first?.item.textContent == "older clip" && controller.items.count == count)
+        check("Copying something again moves it to the middle", controller.shelfActive(in: controller.shelfMatches)?.item.textContent == "older clip" && controller.items.count == count)
         if let newer = controller.items.first(where: { $0.textContent == "newer clip" }) { controller.togglePin(newer) }
-        check("Pinning keeps a clip’s place in the gallery", controller.shelfMatches.first?.item.textContent == "older clip")
-        check("⌃⌘ numbers follow the gallery", controller.quickPasteItems.map(\.id) == controller.shelfMatches.prefix(9).map(\.item.id))
-        let sections = controller.shelfSections(of: controller.shelfMatches)
-        check("Every clip is under one day", sections.flatMap(\.matches).map(\.item.id) == controller.shelfMatches.map(\.item.id) && sections.first?.title == "Today")
+        let pins = controller.shelfMatches.prefix { $0.item.isPinned }.count
+        check("Pinned clips wait on the left", pins > 0 && controller.shelfMatches.dropFirst(pins).allSatisfy { !$0.item.isPinned }
+            && controller.shelfActive(in: controller.shelfMatches)?.item.textContent == "older clip")
+        check("⌃⌘ numbers count from the middle to the right", controller.quickPasteItems.map(\.id) == controller.shelfMatches.dropFirst(pins).prefix(9).map(\.item.id))
+
+        // Galleries
+        let galleries = controller.galleries
+        let sorted = galleries.filter { if case .kind = $0.id { true } else { false } }
+        check("Every clip is in one gallery of its kind", sorted.map(\.count).reduce(0, +) == controller.items.count && galleries.first?.count == controller.items.count)
+        check("A gallery’s count matches what it shows", galleries.allSatisfy { gallery in
+            controller.gallery = gallery.id
+            return controller.gallery == gallery.id && (gallery.id == .snippets ? controller.filteredSnippets.count : controller.shelfMatches.count) == gallery.count
+        })
+        controller.gallery = .all
 
         // Dropping in
         let one = file("one.txt", "1"), two = file("two.txt", "2"), three = file("Report [draft].txt", "3")
         check("Accepts one file", drop([one as NSURL]) && controller.items.contains { $0.filePaths == [one.path] })
         check("Accepts several files", drop([two as NSURL, three as NSURL]))
         check("Each file gets its own card", [two, three].allSatisfy { url in controller.items.contains { $0.filePaths == [url.path] } })
-        check("Files keep the order they were dropped in", controller.shelfMatches.prefix(2).map(\.item.filePaths) == [[two.path], [three.path]])
+        check("Files keep the order they were dropped in", controller.shelfMatches.filter { !$0.item.isPinned }.prefix(2).map(\.item.filePaths) == [[two.path], [three.path]])
         check("Accepts text", drop(["dropped words" as NSString]) && controller.items.contains { $0.textContent == "dropped words" })
         check("Accepts an image", drop([NSImage(data: demoImage())!]) && controller.items.contains { $0.imageFileName != nil })
         drag.clearContents()
@@ -466,7 +531,7 @@ enum DebugSnapshots {
             let layout = controller.shelfLayout
             let view = ShelfView(controller: controller, onRequestExpand: { _ in }, onRequestCollapse: {})
                 .background(alignment: .top) { FakeDesktop(layout: layout) }
-            render(view, CGSize(width: layout.windowSize.width, height: 560), to: output.appendingPathComponent("shelf-\(name).png"))
+            render(view, CGSize(width: layout.windowSize.width, height: controller.islandIsExpanded ? min(controller.shelfOpenHeight + 46, 560) : 120), to: output.appendingPathComponent("shelf-\(name).png"))
         }
         func beside(_ controller: PastabilityController) {
             controller.shelfLayout = NotchShelfController.layout(screenWidth: 1512, screenHeight: 982, notch: 663.5...848.5, barHeight: 32, isBeside: true)
@@ -483,13 +548,21 @@ enum DebugSnapshots {
         }
 
         shelf("clips") { _ in }
-        shelf("pinned") { $0.pinnedOnly = true }
+        shelf("scrolled") { $0.selectedItemID = $0.shelfMatches[6].item.id }
+        shelf("last") { $0.selectedItemID = $0.shelfMatches.last?.item.id }
+        shelf("no-pins") { controller in controller.items.indices.forEach { controller.items[$0].isPinned = false } }
+        shelf("galleries") { $0.toggleGalleries() }
+        shelf("galleries-code") { $0.toggleGalleries(); $0.centeredGallery = .kind(.code) }
+        shelf("galleries-new") { $0.toggleGalleries(); $0.centeredGallery = .new }
+        shelf("gallery-mine") { $0.gallery = .mine($0.workspaces[1].id) }
+        shelf("gallery-empty") { $0.gallery = .mine($0.workspaces[3].id) }
+        shelf("pinned") { $0.gallery = .pinned }
         shelf("image") { $0.selectedItemID = $0.items.first { $0.kind == .screenshot }?.id }
         shelf("file") { $0.selectedItemID = $0.items.first { $0.kind == .file }?.id }
         shelf("copied") { controller in controller.copyBackItem(controller.items.first { $0.kind == .link }!) }
         shelf("secret") { $0.searchQuery = "Authorization" }
         shelf("queue") { $0.islandPinnedOpen = true; $0.pasteQueue = Array($0.items.prefix(3).map(\.id)) }
-        shelf("select") { $0.isSelectionMode = true; $0.selectedIDs = Set($0.shelfMatches.prefix(2).map(\.item.id)) }
+        shelf("select") { $0.isSelectionMode = true; $0.selectedIDs = Set($0.shelfMatches.prefix(3).map(\.item.id)) }
         shelf("snippets") { $0.islandTab = .snippets }
         shelf("empty") { $0.searchQuery = "zzzzqq" }
         shelf("drop") { $0.incomingDrag = IncomingDrag(hasFiles: true) }
@@ -556,7 +629,7 @@ enum DebugSnapshots {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["SNAPSHOT_LIGHT"] == nil ? .darkAqua : .aqua)
         window.backgroundColor = NSColor(white: 0.32, alpha: 1)
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top))
         host.frame = NSRect(origin: .zero, size: size)
         window.contentView = host
         window.orderFrontRegardless()

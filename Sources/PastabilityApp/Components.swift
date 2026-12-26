@@ -166,6 +166,8 @@ struct SlipIcon: View {
     var isOn = false
     var isDanger = false
     var size: CGFloat = 28
+    /// Fills the symbol with its color instead of tinting it, for places that would tint it themselves.
+    var isPainted = false
 
     @StateObject private var hover = HoverState()
     @Environment(\.slipTone) private var tone
@@ -174,10 +176,13 @@ struct SlipIcon: View {
 
     var body: some View {
         let isLit = hover.isOn && isEnabled
-        Image(systemName: symbol)
+        let color = isOn ? tone.surface : (isLit ? (isDanger ? tone.danger : tone.text) : tone.secondary)
+        let image = Image(systemName: symbol)
             .font(.system(size: size * 0.45, weight: .medium))
             .contentTransition(.symbolEffect(.replace))
-            .foregroundStyle(isOn ? tone.surface : (isLit ? (isDanger ? tone.danger : tone.text) : tone.secondary))
+        Group {
+            if isPainted { color.mask { image } } else { image.foregroundStyle(color) }
+        }
             .frame(width: size, height: size)
             .background {
                 RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)

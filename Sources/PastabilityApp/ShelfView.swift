@@ -139,16 +139,16 @@ struct ShelfView: View {
     private var openShelf: some View {
         let matches = controller.shelfMatches
         return VStack(spacing: 0) {
-            topBar(count: matches.count).frame(height: layout.barHeight)
+            topBar.frame(height: layout.barHeight)
             if let panel = controller.shelfPanel {
                 ShelfPanelView(panel: panel, controller: controller, matches: matches)
                     .transition(.opacity)
             } else {
-                filterBar.frame(height: 28).padding(.top, 8).padding(.bottom, 10)
-                gallery(matches).frame(height: ShelfLayout.galleryHeight)
+                galleryBar.frame(height: 26).padding(.top, 8).padding(.bottom, 6)
+                stage(matches).frame(height: ShelfLayout.stageHeight)
                 FloatingTray(controller: controller, isCompact: true)
-                    .frame(height: trayHeight + 16, alignment: .top)
-                    .padding(.top, trayHeight > 0 ? 10 : 0)
+                    .frame(height: trayHeight + 12, alignment: .top)
+                    .padding(.top, trayHeight > 0 ? 8 : 0)
             }
         }
         .overlay {
@@ -162,19 +162,27 @@ struct ShelfView: View {
         }
         .animation(anim, value: controller.shelfPanel)
         .animation(anim, value: controller.incomingDrag)
+        .onChange(of: controller.searchQuery) { _, query in
+            // Searching looks through clips, so leave the overview.
+            if !query.isEmpty { controller.shelfShowsGalleries = false }
+            controller.selectedItemID = nil
+        }
+        .onChange(of: controller.newlyCapturedID) { _, id in
+            // Something new takes the middle.
+            if let id, controller.shelfPanel == nil { withAnimation(anim) { controller.selectedItemID = id } }
+        }
     }
 
     /// Search and tools, on either side of the camera.
-    private func topBar(count: Int) -> some View {
+    private var topBar: some View {
         HStack(spacing: 0) {
             HStack(spacing: 8) {
                 AppMark(size: 24)
                 if controller.shelfPanel == nil {
                     SearchField(
-                        prompt: controller.islandTab == .snippets ? "Search snippets" : (count == 1 ? "Search 1 clip" : "Search \(count) clips"),
+                        prompt: controller.islandTab == .snippets ? "Search snippets" : "Search",
                         text: $controller.searchQuery, focus: $searchFocused, onSubmit: pasteActive, height: 25
                     )
-                    .frame(maxWidth: 220)
                     .task(id: controller.shelfTypingRequest) {
                         if controller.shelfTypingRequest != nil { searchFocused = true }
                     }
@@ -182,34 +190,41 @@ struct ShelfView: View {
                     Button {
                         withAnimation(anim) { controller.closeShelfPanel() }
                     } label: {
-                        Label("All Clips", systemImage: "chevron.left")
+                        Label("Back", systemImage: "chevron.left")
                     }
                     .buttonStyle(.slip(size: .small))
                     .help("Back (Esc)")
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
             }
+            .padding(.trailing, 14)
             .frame(maxWidth: .infinity)
             Color.clear.frame(width: layout.notchWidth)
-            HStack(spacing: 1) {
+            HStack(spacing: 2) {
                 Spacer(minLength: 0)
-                SlipIconButton(symbol: "square.and.pencil", label: "New Note", size: 27) { open { controller.showingQuickNoteComposer = true } }
-                SlipIconButton(symbol: "text.viewfinder", label: "Copy Text from Screen", shortcut: "⌃⌘T", size: 27) { controller.triggerInteractiveScreenOCR() }
-                SlipIconButton(symbol: "folder.badge.plus", label: "Add Files", size: 27) { controller.openFilePickerAndStage() }
+                menu("plus", "Add") {
+                    Button("New Note") { open { controller.showingQuickNoteComposer = true } }
+                    Button("New Snippet") { open { controller.showingNewSnippetComposer = true } }
+                    Button("New Gallery") { open { controller.openGallery(.new) } }
+                    Divider()
+                    Button("Copy Text from Screen (⌃⌘T)") { controller.triggerInteractiveScreenOCR() }
+                    Button("Add Files…") { controller.openFilePickerAndStage() }
+                }
                 SlipIconButton(symbol: "square.grid.2x2", label: "Open Studio", shortcut: "⌃⌘G", size: 27) {
                     // Open first. Closing the shelf hands focus back only when no window of ours needs it.
                     controller.onToggleFullGallery?()
                     onRequestCollapse()
                 }
-                SlipIconButton(symbol: "gearshape", label: "Settings", shortcut: "⌘,", size: 27) {
-                    controller.onOpenPreferences?()
-                    onRequestCollapse()
+                menu("ellipsis", "More", isOn: controller.islandPinnedOpen || controller.dateRange != .allTime) {
+                    Toggle("Keep the Shelf Open", isOn: $controller.islandPinnedOpen)
+                    Divider()
+                    ViewOptionsMenu(controller: controller, isCompact: true)
+                    Divider()
+                    Button("Settings…") {
+                        controller.onOpenPreferences?()
+                        onRequestCollapse()
+                    }
                 }
-                SlipIconButton(
-                    symbol: controller.islandPinnedOpen ? "pin.fill" : "pin",
-                    label: controller.islandPinnedOpen ? "Let the Shelf Close" : "Keep the Shelf Open",
-                    isOn: controller.islandPinnedOpen, size: 27
-                ) { withAnimation(anim) { controller.islandPinnedOpen.toggle() } }
             }
             .frame(maxWidth: .infinity)
         }
@@ -217,190 +232,70 @@ struct ShelfView: View {
         .padding(.top, 3)
     }
 
-    // MARK: Filters
-
-    private var filterBar: some View {
-        let kinds = Dictionary(grouping: controller.items, by: \.kind).mapValues(\.count)
-        let showsClips = controller.islandTab == .history
-        return HStack(spacing: 8) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ShelfChip(title: "All", count: controller.items.count, isOn: showsClips && controller.selectedFilter == nil && !controller.pinnedOnly) { show {} }
-                    ShelfChip(title: "Pinned", count: controller.items.count(where: \.isPinned), isOn: showsClips && controller.pinnedOnly) {
-                        show { controller.pinnedOnly = true }
-                    }
-                    ShelfChip(title: "Snippets", count: controller.snippets.count, isOn: !showsClips) {
-                        withAnimation(anim) { controller.islandTab = .snippets }
-                    }
-                    ForEach(ClipKind.allCases.filter { kinds[$0] != nil || controller.selectedFilter == $0 }) { kind in
-                        ShelfChip(title: kind.displayName, count: kinds[kind] ?? 0, isOn: showsClips && controller.selectedFilter == kind) {
-                            show { controller.selectedFilter = kind }
-                        }
-                    }
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 20)
-            }
-            .scrollIndicators(.never)
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0.95), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
-
-            if showsClips {
-                workspaceMenu
-                Menu { ViewOptionsMenu(controller: controller) } label: {
-                    SlipIcon(symbol: "line.3.horizontal.decrease", isOn: controller.dateRange != .allTime, size: 27)
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Dates, sorting and selection")
-                .accessibilityLabel("View Options")
-            } else {
-                Button { open { controller.showingNewSnippetComposer = true } } label: { Label("New Snippet", systemImage: "plus") }
-                    .buttonStyle(.slip(.primary, size: .small))
-            }
-        }
-        .padding(.trailing, 16)
+    private func menu(_ symbol: String, _ label: String, isOn: Bool = false, @ViewBuilder content: () -> some View) -> some View {
+        // A menu paints its label's symbol in its own color, so the symbol is drawn as a shape here.
+        Menu(content: content) { SlipIcon(symbol: symbol, isOn: isOn, size: 27, isPainted: true) }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(label)
+            .accessibilityLabel(label)
     }
 
-    private func show(_ change: () -> Void) {
-        withAnimation(anim) {
-            controller.islandTab = .history
-            controller.selectedFilter = nil
-            controller.pinnedOnly = false
-            change()
+    // MARK: Galleries
+
+    private var galleryBar: some View {
+        HStack(spacing: 6) {
+            SlipIconButton(
+                symbol: "rectangle.stack", label: controller.shelfShowsGalleries ? "Back to Clips" : "All Galleries",
+                shortcut: "⌘G", isOn: controller.shelfShowsGalleries, size: 26, action: toggleGalleries
+            )
+            GalleryStrip(controller: controller) { gallery in withAnimation(anim) { controller.openGallery(gallery) } }
+            // Keeps the names centered on the shelf.
+            Color.clear.frame(width: 26)
         }
+        .padding(.horizontal, 16)
     }
 
-    private var workspaceMenu: some View {
-        Menu {
-            Picker("Workspace", selection: $controller.activeWorkspaceID) {
-                Text("All Workspaces").tag(UUID?.none)
-                ForEach(controller.workspaces) { Text($0.name).tag(UUID?.some($0.id)) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            Divider()
-            Button("New Workspace…") { open { controller.showingNewWorkspaceComposer = true } }
-            if let active = controller.activeWorkspace {
-                Button("Remove “\(active.name)”") { withAnimation(anim) { controller.deleteWorkspace(active) } }
-            }
-        } label: {
-            // Quiet until a workspace is chosen, then it says which one.
-            if let active = controller.activeWorkspace {
-                HStack(spacing: 6) {
-                    Circle().fill(Color.workspace(active.accentHex)).frame(width: 8, height: 8)
-                    Text(active.name).font(.system(size: 12, weight: .bold)).foregroundStyle(tone.text)
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(tone.fillHover, in: Capsule())
-            } else {
-                SlipIcon(symbol: "square.stack.3d.up", size: 27)
-            }
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Workspace")
-        .accessibilityLabel("Workspace: \(controller.activeWorkspace?.name ?? "All")")
+    private func toggleGalleries() {
+        withAnimation(anim) { controller.toggleGalleries() }
     }
 
-    // MARK: Gallery
-
+    /// A new gallery deals its cards out from the middle.
     @ViewBuilder
-    private func gallery(_ matches: [SearchMatch]) -> some View {
-        if controller.islandTab == .snippets {
-            snippetGallery
+    private func stage(_ matches: [SearchMatch]) -> some View {
+        if controller.shelfShowsGalleries {
+            GalleryStage(controller: controller) { gallery in open { controller.openGallery(gallery) } }
+        } else if controller.islandTab == .snippets {
+            snippetStage
         } else if matches.isEmpty {
             NoClipsNote(controller: controller).frame(maxHeight: .infinity)
         } else {
-            clipGallery(matches)
+            ClipStage(controller: controller, matches: matches, onTransform: openTransform, onEdit: { item in open { controller.beginEditing(item) } })
+                .id(controller.gallery)
         }
     }
 
-    private func clipGallery(_ matches: [SearchMatch]) -> some View {
-        let activeID = controller.activeMatch(in: matches)?.item.id
-        let numbers = Dictionary(uniqueKeysWithValues: controller.settings.quickPasteEnabled
-            ? controller.quickPasteItems.enumerated().map { ($1.id, $0 + 1) } : [])
-        let sections = controller.shelfSections(of: matches)
-        return ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 22) {
-                    ForEach(sections) { section in
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle(section: section, width: CGFloat(section.matches.count) * (ShelfCard.size.width + 12) - 12)
-                            LazyHStack(spacing: 12) {
-                                ForEach(section.matches, id: \.item.id) { match in
-                                    card(match, isActive: match.item.id == activeID, number: numbers[match.item.id])
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 4)
-                .animation(anim, value: matches.map(\.item.id))
-            }
-            .scrollIndicators(.never)
-            .scrollClipDisabled()
-            .onChange(of: controller.selectedItemID) { _, id in
-                if let id { withAnimation(anim) { proxy.scrollTo(id) } }
-            }
-            .onChange(of: controller.newlyCapturedID) { _, id in
-                if let id { withAnimation(anim) { proxy.scrollTo(id, anchor: .center) } }
-            }
-        }
-    }
-
-    private func card(_ match: SearchMatch, isActive: Bool, number: Int?) -> some View {
-        let still = reduceMotion
-        return ShelfCard(
-            match: match, controller: controller, isActive: isActive, quickNumber: number,
-            onOpen: {
-                // Looking needs no typing, so the app you are in keeps the keyboard.
-                withAnimation(anim) {
-                    controller.select(match.item)
-                    controller.shelfDetailOpen = true
-                }
-            },
-            onTransform: { openTransform(match.item) },
-            onEdit: { open { controller.beginEditing(match.item) } }
-        )
-        .id(match.item.id)
-        .transition(.scale(scale: 0.7).combined(with: .opacity))
-        .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-            content
-                .scaleEffect(still || phase.isIdentity ? 1 : 0.9)
-                .blur(radius: still || phase.isIdentity ? 0 : 3)
-                .opacity(phase.isIdentity ? 1 : 0.55)
-        }
-    }
-
-    private var snippetGallery: some View {
+    @ViewBuilder
+    private var snippetStage: some View {
         let snippets = controller.filteredSnippets
-        return Group {
-            if snippets.isEmpty {
-                EmptyNote(
-                    title: controller.searchQuery.isEmpty ? "No snippets yet" : "No snippets match “\(controller.searchQuery)”",
-                    message: "Save text you type often, then paste it from here."
-                ) {
-                    Button("New Snippet") { open { controller.showingNewSnippetComposer = true } }.buttonStyle(.slip(.primary))
-                }
-                .frame(maxHeight: .infinity)
-            } else {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 12) {
-                        ForEach(snippets) { SnippetCard(snippet: $0, controller: controller).transition(.scale(scale: 0.7).combined(with: .opacity)) }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 26)
-                    .padding(.bottom, 4)
-                    .animation(anim, value: snippets.map(\.id))
-                }
-                .scrollIndicators(.never)
-                .scrollClipDisabled()
+        if snippets.isEmpty {
+            EmptyNote(
+                title: controller.searchQuery.isEmpty ? "No snippets yet" : "No snippets match “\(controller.searchQuery)”",
+                message: "Save text you type often, then paste it from here."
+            ) {
+                Button("New Snippet") { open { controller.showingNewSnippetComposer = true } }.buttonStyle(.slip(.primary))
+            }
+            .frame(maxHeight: .infinity)
+        } else {
+            let center = Binding<UUID?>(
+                get: { (snippets.first { $0.id == controller.selectedSnippetID } ?? snippets.first)?.id },
+                set: { if let id = $0 { controller.selectedSnippetID = id } }
+            )
+            Stage(items: snippets, id: \.id, geometry: ShelfLayout.stage, center: center) { snippet in
+                SnippetCard(snippet: snippet, controller: controller, isActive: snippet.id == center.wrappedValue)
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
             }
         }
     }
@@ -421,9 +316,14 @@ struct ShelfView: View {
     }
 
     private func pasteActive() {
+        if controller.shelfShowsGalleries {
+            let gallery = controller.centeredGallery ?? .all
+            return gallery == .new ? open { controller.openGallery(.new) } : withAnimation(anim) { controller.openGallery(gallery) }
+        }
         if controller.islandTab == .snippets {
-            if let first = controller.filteredSnippets.first { controller.useSnippet(first) }
-        } else if let item = controller.activeMatch(in: controller.shelfMatches)?.item {
+            let snippets = controller.filteredSnippets
+            if let snippet = snippets.first(where: { $0.id == controller.selectedSnippetID }) ?? snippets.first { controller.useSnippet(snippet) }
+        } else if let item = controller.shelfActive(in: controller.shelfMatches)?.item {
             controller.pasteItem(item)
         }
     }
@@ -431,8 +331,8 @@ struct ShelfView: View {
     private var keyCommands: some View {
         ZStack {
             if controller.shelfPanel != .transform {
-                ClipKeyCommands(controller: controller, matches: { controller.shelfMatches }) {
-                    if let item = controller.activeMatch(in: controller.shelfMatches)?.item { openTransform(item) }
+                ClipKeyCommands(controller: controller, matches: { controller.shelfMatches }, isShelf: true) {
+                    if let item = controller.shelfActive(in: controller.shelfMatches)?.item { openTransform(item) }
                 }
                 KeyCommands {
                     // Left and right move the cursor while there is text to move it through.
@@ -440,6 +340,7 @@ struct ShelfView: View {
                         Button("") { move(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
                         Button("") { move(1) }.keyboardShortcut(.rightArrow, modifiers: [])
                         Button("") {
+                            if controller.shelfShowsGalleries { return pasteActive() }
                             guard !controller.shelfMatches.isEmpty, controller.islandTab == .history else { return }
                             withAnimation(anim) {
                                 if controller.shelfDetailOpen { controller.closeShelfPanel() } else { controller.shelfDetailOpen = true }
@@ -447,10 +348,13 @@ struct ShelfView: View {
                         }
                         .keyboardShortcut(.space, modifiers: [])
                     }
-                    if !searchFocused, !controller.isComposing {
+                    // The search field sends Return itself. In the overview it is always empty and may still hold the cursor.
+                    if controller.shelfShowsGalleries || !searchFocused, !controller.isComposing {
                         Button("", action: pasteActive).keyboardShortcut(.return, modifiers: [])
                     }
                     Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command)
+                    Button("", action: toggleGalleries).keyboardShortcut("g", modifiers: .command)
+                    Button("") { controller.onOpenPreferences?(); onRequestCollapse() }.keyboardShortcut(",", modifiers: .command)
                     Button("", action: dismissTopmost).keyboardShortcut(.escape, modifiers: [])
                 }
             }
@@ -458,7 +362,7 @@ struct ShelfView: View {
     }
 
     private func move(_ delta: Int) {
-        withAnimation(anim) { controller.moveSelection(by: delta, in: controller.shelfMatches) }
+        withAnimation(anim) { controller.moveShelf(by: delta) }
     }
 
     /// Esc backs out one step at a time.
@@ -470,6 +374,10 @@ struct ShelfView: View {
                 controller.clearSelection()
             } else if !controller.searchQuery.isEmpty {
                 controller.searchQuery = ""
+            } else if controller.shelfShowsGalleries {
+                controller.shelfShowsGalleries = false
+            } else if controller.gallery != .all {
+                controller.gallery = .all
             } else {
                 onRequestCollapse()
             }
@@ -477,58 +385,51 @@ struct ShelfView: View {
     }
 }
 
-/// The day, held at the left edge while its cards scroll under it.
-private struct SectionTitle: View {
-    let section: ShelfSection
-    let width: CGFloat
-    @Environment(\.slipTone) private var tone
+// MARK: - Stages
 
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(section.title).foregroundStyle(tone.text)
-            if let detail = section.detail { Text(detail).foregroundStyle(tone.tertiary) }
-        }
-        .font(.system(size: 12, weight: .bold))
-        .fixedSize()
-        .frame(height: 16)
-        .visualEffect { [width] content, geometry in
-            let hidden = 18 - geometry.frame(in: .scrollView).minX
-            return content.offset(x: max(0, min(hidden, width - geometry.size.width)))
-        }
-        .accessibilityAddTraits(.isHeader)
-    }
-}
+/// The clips of one gallery, with the one Return pastes in the middle.
+private struct ClipStage: View {
+    @Bindable var controller: PastabilityController
+    let matches: [SearchMatch]
+    let onTransform: (ClipItem) -> Void
+    let onEdit: (ClipItem) -> Void
 
-/// A category with its count. The paper highlight glides from chip to chip.
-struct ShelfChip: View {
-    let title: String
-    let count: Int
-    let isOn: Bool
-    let action: () -> Void
-
-    @StateObject private var hover = HoverState()
-    @Environment(\.slipTone) private var tone
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title).foregroundStyle(isOn ? Brand.ink : tone.text)
-                Text("\(count)").monospacedDigit().foregroundStyle(isOn ? SlipTone.paper.secondary : tone.tertiary)
-            }
-            .font(.system(size: 12, weight: .bold))
-            .fixedSize()
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .background(isOn ? Brand.paper : (hover.isOn ? tone.fillHover : tone.fill), in: Capsule())
-            .overlay(Capsule().strokeBorder(isOn ? .clear : tone.hairline))
-            .contentShape(Capsule())
+        let activeID = controller.shelfActive(in: matches)?.item.id
+        let numbers = Dictionary(uniqueKeysWithValues: controller.settings.quickPasteEnabled
+            ? controller.quickPasteItems.enumerated().map { ($1.id, $0 + 1) } : [])
+        let center = Binding<UUID?>(get: { activeID }, set: { if let id = $0 { controller.selectedItemID = id } })
+        Stage(items: matches, id: \.item.id, geometry: ShelfLayout.stage, center: center) { match in
+            ShelfCard(
+                match: match, controller: controller, isActive: match.item.id == activeID, quickNumber: numbers[match.item.id],
+                onOpen: {
+                    // Looking needs no typing, so the app you are in keeps the keyboard.
+                    withAnimation(reduceMotion ? nil : Motion.glide) {
+                        controller.select(match.item)
+                        controller.shelfDetailOpen = true
+                    }
+                },
+                onTransform: { onTransform(match.item) },
+                onEdit: { onEdit(match.item) }
+            )
+            .transition(.scale(scale: 0.7).combined(with: .opacity))
         }
-        .buttonStyle(DipButtonStyle(depth: 0.92))
-        .animation(reduceMotion ? nil : Motion.snap, value: hover.isOn)
-        .onHover { hover.isOn = $0 }
-        .accessibilityLabel("\(title), \(count)")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Every gallery as a stack. The last one adds another.
+private struct GalleryStage: View {
+    @Bindable var controller: PastabilityController
+    let onOpen: (ClipGallery) -> Void
+
+    var body: some View {
+        let stacks = controller.galleries + [GalleryInfo(id: .new, title: "New Gallery", symbol: "plus")]
+        let center = Binding<ClipGallery?>(get: { controller.centeredGallery ?? .all }, set: { if let id = $0 { controller.centeredGallery = id } })
+        Stage(items: stacks, id: \.id, geometry: ShelfLayout.stage, center: center) { gallery in
+            GalleryStack(gallery: gallery, controller: controller, isCentered: gallery.id == center.wrappedValue) { onOpen(gallery.id) }
+        }
     }
 }
 
@@ -540,7 +441,7 @@ private struct ShelfPanelView: View {
     let matches: [SearchMatch]
 
     var body: some View {
-        let item = controller.activeMatch(in: matches)?.item
+        let item = controller.shelfActive(in: matches)?.item
         Group {
             switch panel {
             case .transform:

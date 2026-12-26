@@ -24,6 +24,9 @@ public enum ClipKind: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
+    /// The kind of gallery this belongs in. Screenshots are images too.
+    public var gallery: ClipKind { self == .screenshot ? .image : self }
+
     /// For one clip: "Link saved".
     public var singularName: String {
         switch self {

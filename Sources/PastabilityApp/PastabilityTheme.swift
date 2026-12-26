@@ -11,6 +11,8 @@ enum Motion {
     static let peel = Animation.spring(response: 0.32, dampingFraction: 0.58)
     /// The notch stretching into the shelf, with a touch of give at the end.
     static let unfold = Animation.spring(response: 0.42, dampingFraction: 0.78)
+    /// Cards dealt from the middle out to the sides.
+    static let deal = Animation.spring(response: 0.5, dampingFraction: 0.76)
     /// And back. Quicker, and it settles without a bounce.
     static let fold = Animation.spring(response: 0.32, dampingFraction: 0.95)
 }

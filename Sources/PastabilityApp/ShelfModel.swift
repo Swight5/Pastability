@@ -19,12 +19,13 @@ struct ShelfLayout: Equatable {
 
     static let ear: CGFloat = 38
     static let tallHeight: CGFloat = 500
-    static let galleryHeight: CGFloat = ShelfCard.size.height + 34
+    static let stage = StageGeometry(card: ShelfCard.size)
+    static let stageHeight: CGFloat = ShelfCard.size.height + 12
 
     /// Used by snapshots, and until the real screen has been measured.
     static let preview = ShelfLayout(
-        windowSize: CGSize(width: 840, height: 560), tab: CGRect(x: 289.5, y: 0, width: 261, height: 32),
-        shelfX: 40, shelfWidth: 760, notchWidth: 185, barHeight: 32, isBeside: false
+        windowSize: CGSize(width: 780, height: 560), tab: CGRect(x: 259.5, y: 0, width: 261, height: 32),
+        shelfX: 40, shelfWidth: 700, notchWidth: 185, barHeight: 32, isBeside: false
     )
 }
 
@@ -36,14 +37,6 @@ enum DropAction: CaseIterable {
     case keep, zip, airDrop
 }
 
-/// Clips from one day.
-struct ShelfSection: Identifiable {
-    let title: String
-    let detail: String?
-    var matches: [SearchMatch]
-    var id: String { title + (detail ?? "") }
-}
-
 /// What fills the shelf instead of the gallery. These need more room, so the shelf grows for them.
 enum ShelfPanel: Equatable {
     case transform, edit, detail, note, workspace, snippet
@@ -52,16 +45,40 @@ enum ShelfPanel: Equatable {
 extension PastabilityController {
     // MARK: Order
 
-    /// The shelf runs newest first. Pinned clips keep their place in time; the Pinned filter gathers them.
+    private var isSearching: Bool { !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Pinned clips wait on the left, the newest clip is in the middle, and older ones run off to the right.
     var shelfMatches: [SearchMatch] {
         let matches = filteredMatches
-        guard searchQuery.trimmingCharacters(in: .whitespaces).isEmpty, sortOrder == .newest else { return matches }
-        return matches.sorted { $0.item.createdAt > $1.item.createdAt }
+        guard !isSearching, !pinnedOnly else { return matches }
+        return matches.filter(\.item.isPinned).reversed() + matches.filter { !$0.item.isPinned }
     }
 
-    /// The clips ⌃⌘1 to ⌃⌘9 paste.
+    /// The clip in the middle: the selected one, or where the shelf starts.
+    func shelfActive(in matches: [SearchMatch]) -> SearchMatch? {
+        if let selected = matches.first(where: { $0.item.id == selectedItemID }) { return selected }
+        guard !isSearching, !pinnedOnly else { return matches.first }
+        return matches.first { !$0.item.isPinned } ?? matches.last
+    }
+
+    func moveShelf(by delta: Int) {
+        if shelfShowsGalleries {
+            let stacks = galleries.map(\.id) + [.new]
+            guard let index = stacks.firstIndex(of: centeredGallery ?? .all) else { return }
+            centeredGallery = stacks[min(max(index + delta, 0), stacks.count - 1)]
+        } else if islandTab == .snippets {
+            let snippets = filteredSnippets
+            guard let index = snippets.firstIndex(where: { $0.id == selectedSnippetID }) ?? snippets.indices.first else { return }
+            selectedSnippetID = snippets[min(max(index + delta, 0), snippets.count - 1)].id
+        } else {
+            let matches = shelfMatches
+            moveSelection(by: delta, from: shelfActive(in: matches), in: matches)
+        }
+    }
+
+    /// The clips ⌃⌘1 to ⌃⌘9 paste: the newest one and those to its right. Pinned clips have their own side.
     var quickPasteItems: [ClipItem] {
-        Array(items.sorted { $0.createdAt > $1.createdAt }.prefix(9))
+        Array(items.filter { !$0.isPinned }.sorted { $0.createdAt > $1.createdAt }.prefix(9))
     }
 
     func quickPaste(_ number: Int) {
@@ -74,37 +91,6 @@ extension PastabilityController {
         pasteItem(recent[number - 1])
     }
 
-    func shelfSections(of matches: [SearchMatch], now: Date = Date()) -> [ShelfSection] {
-        guard !matches.isEmpty else { return [] }
-        if !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty { return [ShelfSection(title: "Best matches", detail: nil, matches: matches)] }
-        switch sortOrder {
-        case .mostUsed: return [ShelfSection(title: "Most used", detail: nil, matches: matches)]
-        case .recentlyUsed: return [ShelfSection(title: "Recently used", detail: nil, matches: matches)]
-        case .newest, .oldest: break
-        }
-        var sections: [ShelfSection] = []
-        for match in matches {
-            let (title, detail) = Self.dayTitle(match.item.createdAt, now: now)
-            if sections.last?.title == title, sections.last?.detail == detail {
-                sections[sections.count - 1].matches.append(match)
-            } else {
-                sections.append(ShelfSection(title: title, detail: detail, matches: [match]))
-            }
-        }
-        return sections
-    }
-
-    private static func dayTitle(_ date: Date, now: Date) -> (String, String?) {
-        let calendar = Calendar.current
-        let short = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        if calendar.isDate(date, inSameDayAs: now) { return ("Today", short) }
-        if calendar.isDate(date, inSameDayAs: now.addingTimeInterval(-86_400)) { return ("Yesterday", short) }
-        if let week = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)), date >= week {
-            return (date.formatted(.dateTime.weekday(.wide)), date.formatted(.dateTime.month(.abbreviated).day()))
-        }
-        return (date.formatted(.dateTime.month(.wide)), date.formatted(.dateTime.year()))
-    }
-
     // MARK: Size
 
     /// The shelf is as tall as what it shows.
@@ -115,7 +101,7 @@ extension PastabilityController {
         case .workspace: return 260
         case nil: break
         }
-        return shelfLayout.barHeight + 46 + ShelfLayout.galleryHeight + 16 + shelfTrayHeight
+        return shelfLayout.barHeight + 40 + ShelfLayout.stageHeight + 12 + shelfTrayHeight
     }
 
     /// Undo, selection and the paste queue each add a bar under the cards.

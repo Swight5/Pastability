@@ -122,13 +122,17 @@ final class PastabilityController {
     /// Something is being dragged over the shelf from another app.
     var incomingDrag: IncomingDrag? = nil
     var isDraggingOut: Bool = false
-    /// The saved clip that is on the clipboard right now, if any.
     /// What is being dragged right now, as macOS shares it between apps.
     @ObservationIgnored var dragPasteboard = NSPasteboard(name: .drag)
     /// Set while the shelf was opened for typing. Counts requests, so asking again moves the cursor back to search.
     var shelfTypingRequest: Int?
+    /// The saved clip that is on the clipboard right now, if any.
     private(set) var clipboardItemID: UUID? = nil
     var islandTab: IslandTab = .history
+    /// The shelf shows every gallery as a stack instead of the clips in one.
+    var shelfShowsGalleries: Bool = false
+    var centeredGallery: ClipGallery? = nil
+    var selectedSnippetID: UUID? = nil
     var islandIsExpanded: Bool = false
     var islandPinnedOpen: Bool = false
     var qrPreviewClipID: UUID? = nil
@@ -318,8 +322,11 @@ final class PastabilityController {
     }
 
     func moveSelection(by delta: Int, in matches: [SearchMatch]) {
-        guard let active = activeMatch(in: matches),
-              let index = matches.firstIndex(where: { $0.item.id == active.item.id }) else { return }
+        moveSelection(by: delta, from: activeMatch(in: matches), in: matches)
+    }
+
+    func moveSelection(by delta: Int, from active: SearchMatch?, in matches: [SearchMatch]) {
+        guard let active, let index = matches.firstIndex(where: { $0.item.id == active.item.id }) else { return }
         select(matches[min(max(index + delta, 0), matches.count - 1)].item)
     }
 

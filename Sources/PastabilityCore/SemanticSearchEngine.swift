@@ -81,7 +81,6 @@ public enum SemanticSearchEngine {
         sortOrder: ClipSortOrder = .newest
     ) -> [SearchMatch] {
         let parsed = parseQuery(query)
-        let effectiveKind = filterKind ?? parsed.kindFilter
         let effectivePinned = pinnedOnly || (parsed.pinnedFilter == true)
         let effectiveTag = (tagFilter ?? parsed.tagFilter)?.lowercased()
         let effectiveApp = (sourceAppFilter ?? parsed.appFilter)?.lowercased()
@@ -90,7 +89,11 @@ public enum SemanticSearchEngine {
         let filtered = items.filter { item in
             if let workspaceID, item.workspaceID != workspaceID { return false }
             if effectivePinned && !item.isPinned { return false }
-            if let effectiveKind, item.kind != effectiveKind { return false }
+            if let filterKind {
+                if item.kind.gallery != filterKind.gallery { return false }
+            } else if let kind = parsed.kindFilter, item.kind != kind {
+                return false
+            }
             if !dateRange.includes(item.createdAt, relativeTo: now) { return false }
             if let effectiveTag, !effectiveTag.isEmpty {
                 if !item.tags.contains(where: { $0.lowercased().contains(effectiveTag) }) { return false }

@@ -84,7 +84,7 @@ struct StudioView: View {
                 )
                 HStack(spacing: 2) {
                     Menu { ViewOptionsMenu(controller: controller) } label: {
-                        SlipIcon(symbol: "line.3.horizontal.decrease", isOn: controller.dateRange != .allTime)
+                        SlipIcon(symbol: "line.3.horizontal.decrease", isOn: controller.dateRange != .allTime, isPainted: true)
                     }
                     .menuStyle(.button)
                     .buttonStyle(.plain)
@@ -193,34 +193,16 @@ struct StudioView: View {
     }
 
     private func carousel(_ matches: [SearchMatch], activeID: UUID?) -> some View {
-        GeometryReader { geometry in
-            let width = min(340, geometry.size.width * 0.6)
-            let still = reduceMotion
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 16) {
-                        ForEach(matches, id: \.item.id) { match in
-                            slip(match, activeID: activeID, height: 320)
-                                .frame(width: width)
-                                .id(match.item.id)
-                                .visualEffect { content, geometry in
-                                    let viewport = geometry.bounds(of: .scrollView)?.width ?? 900
-                                    let distance = (geometry.frame(in: .scrollView).midX - viewport / 2) / viewport
-                                    let away = still ? 0 : min(abs(distance), 1)
-                                    return content.scaleEffect(1 - 0.12 * away)
-                                }
-                        }
-                    }
-                    .frame(maxHeight: .infinity)
-                }
-                .scrollIndicators(.never)
-                .contentMargins(.horizontal, (geometry.size.width - width) / 2, for: .scrollContent)
-                .onAppear { if let activeID { proxy.scrollTo(activeID, anchor: .center) } }
-                .onChange(of: controller.selectedItemID) { _, id in
-                    if let id { withAnimation(anim) { proxy.scrollTo(id, anchor: .center) } }
-                }
+        GeometryReader { room in
+            let card = CGSize(width: min(360, room.size.width * 0.46), height: min(340, room.size.height - 90))
+            let center = Binding<UUID?>(get: { activeID }, set: { if let id = $0 { controller.selectedItemID = id } })
+            Stage(items: matches, id: \.item.id, geometry: StageGeometry(card: card, gap: 18), center: center) { match in
+                slip(match, activeID: activeID, height: card.height)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
+        // Cards leave at the edge of the row, not over the sidebar.
+        .clipped()
     }
 
     @ViewBuilder
@@ -353,7 +335,7 @@ private struct StudioSidebar: View {
     }
 
     var body: some View {
-        let kinds = Dictionary(grouping: controller.items, by: \.kind).mapValues(\.count)
+        let kinds = Dictionary(grouping: controller.items, by: \.kind.gallery).mapValues(\.count)
         let workspaces = Dictionary(grouping: controller.items.compactMap(\.workspaceID)) { $0 }.mapValues(\.count)
         let isUnfiltered = controller.selectedFilter == nil && !controller.pinnedOnly
             && controller.activeTagFilter == nil && controller.activeWorkspaceID == nil
@@ -378,17 +360,17 @@ private struct StudioSidebar: View {
                         withAnimation(reduceMotion ? nil : Motion.glide) { controller.studioSection = .insights }
                     }
 
-                    heading("Kinds")
-                    ForEach(ClipKind.allCases.filter { kinds[$0] != nil }) { kind in
+                    heading("Galleries")
+                    ForEach(PastabilityController.galleryKinds.filter { kinds[$0] != nil }) { kind in
                         row(kind.displayName, kind.symbolName, count: kinds[kind], isOn: showsClips && controller.selectedFilter == kind) {
                             show { controller.selectedFilter = kind }
                         }
                     }
 
                     HStack {
-                        heading("Workspaces")
+                        heading("My galleries")
                         Spacer()
-                        SlipIconButton(symbol: "plus", label: "New Workspace", size: 22) {
+                        SlipIconButton(symbol: "plus", label: "New Gallery", size: 22) {
                             withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingNewWorkspaceComposer.toggle() }
                         }
                         .padding(.top, 12)

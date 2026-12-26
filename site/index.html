@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pastability: a clipboard that lives in your Mac’s notch</title>
+  <meta name="description" content="Pastability keeps everything you copy on your Mac and hangs it from the notch: text, links, code, images and files, sorted into galleries.">
+  <meta name="theme-color" content="#9C8B8E">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pastability">
+  <meta property="og:description" content="Copy now. Paste whenever. A clipboard that lives in your Mac’s notch.">
+  <meta property="og:image" content="https://pastability-app.vercel.app/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Loads beside the page, so a slow font server never holds up the shelf. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap"></noscript>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="bar">
+    <a class="bar-name" href="#top"><img src="/logo.svg" alt="" width="26" height="26">Pastability</a>
+    <nav class="bar-links" aria-label="Main">
+      <a class="wide" href="#galleries">Galleries</a>
+      <a class="wide" href="#keys">Shortcuts</a>
+      <a href="#get">Download</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <!-- The working shelf. app.js fills it in. -->
+      <div class="shelf" id="shelf" role="region" aria-label="Try the shelf">
+        <div class="shelf-top">
+          <img src="/logo.svg" alt="" width="24" height="24">
+          <label class="search"><span class="sr">Search the sample clips</span><input type="search" id="search" placeholder="Search" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="strip" id="strip" role="group" aria-label="Galleries"></div>
+        <div class="stage" id="stage" tabindex="0" role="group" aria-label="Clips. Use the arrow keys to move and Return to copy."></div>
+        <p class="nothing" id="nothing" hidden>No clips match</p>
+      </div>
+      <p class="hint" id="hint" aria-live="polite">Go on, click a card. It really copies.</p>
+
+      <h1 class="title"><span>Copy now.</span> <span>Paste whenever.</span></h1>
+      <div class="hero-foot">
+        <p class="lead">Pastability keeps everything you copy and hangs it from your Mac’s notch. Point at the notch, pick a card, carry on.</p>
+        <a class="button" href="#get">Download for Mac</a>
+      </div>
+    </section>
+
+    <section class="tour" id="tour" aria-labelledby="tour-title">
+      <div class="tour-screen">
+        <h2 id="tour-title">The big one is what you paste.</h2>
+        <div class="tour-strip" id="tour-strip" role="group" aria-label="Kinds of clips"></div>
+        <div class="stage tour-stage" id="tour-stage" aria-hidden="true"></div>
+        <div class="tour-text" id="tour-text"></div>
+      </div>
+    </section>
+
+    <section class="block drop" id="drop" aria-labelledby="drop-title">
+      <div class="inner">
+        <h2 id="drop-title">Drag a file up. Let go.</h2>
+        <p class="body">The notch opens into three panels. Try it with this one, or click a panel.</p>
+        <div class="drop-stage">
+          <button class="file" id="file" type="button" aria-describedby="drop-said">
+            <svg viewBox="0 0 64 78" width="64" height="78" aria-hidden="true"><path d="M6 3h34l18 18v50a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" fill="#F6F3EC" stroke="#141312" stroke-width="4" stroke-linejoin="round"/><path d="M40 3v14a4 4 0 0 0 4 4h14Z" fill="#E87E24" stroke="#141312" stroke-width="4" stroke-linejoin="round"/><rect x="13" y="50" width="26" height="9" rx="3" fill="#C9372C" stroke="#141312" stroke-width="3"/></svg>
+            <span>Menu draft.pdf</span>
+          </button>
+          <div class="panels" id="panels">
+            <button type="button" class="panel" data-said="Kept. Drag it back out any time."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10m0 0 4-4m-4 4L8 9M3 13v5a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-5h-5l-1.5 3h-5L8 13Z"/></svg><b>Keep here</b><span>Drag it back out any time</span></button>
+            <button type="button" class="panel" data-said="“Menu draft.zip” would be on your Desktop now."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M12 3v2m0 3v1m0 3v1"/><rect x="10" y="14.5" width="4" height="3.5" rx="1"/></svg><b>Make a ZIP</b><span>Saved to your Desktop</span></button>
+            <button type="button" class="panel" data-said="AirDrop would open and ask who gets it."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 15.5a5 5 0 1 1 7 0M5.7 18.3a9 9 0 1 1 12.6 0"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg><b>AirDrop</b><span>Send to a device nearby</span></button>
+          </div>
+        </div>
+        <p class="said" id="drop-said" aria-live="polite">It works the other way too: drag any card out into a message, a folder or a form.</p>
+      </div>
+    </section>
+
+    <section class="block galleries" id="galleries" aria-labelledby="galleries-title">
+      <div class="inner">
+        <h2 id="galleries-title">It tidies up after you.</h2>
+        <p class="body">Every clip goes into a gallery by itself. Make your own for a project, and whatever you copy while it’s open goes in there.</p>
+      </div>
+      <div class="stacks" id="stacks"></div>
+    </section>
+
+    <section class="block parts" id="parts" aria-labelledby="parts-title">
+      <div class="inner parts-grid">
+        <div class="parts-logo" id="parts-logo" aria-hidden="true">
+          <svg viewBox="150 130 700 740">
+            <g class="layer back"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#2473D8" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></g>
+            <g class="layer front"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#F6F3EC" stroke="#141312" stroke-width="28" stroke-linejoin="round"/><rect x="440" y="376" width="138" height="106" rx="24" fill="#2473D8" stroke="#141312" stroke-width="26"/></g>
+            <g class="layer fold"><path d="M 592 252 V 370 C 592 384 604 396 618 396 H 736 Z" fill="#E87E24" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></g>
+            <g class="layer dash"><rect x="334" y="688" width="80" height="36" rx="10" fill="#C9372C" stroke="#141312" stroke-width="18"/></g>
+          </svg>
+        </div>
+        <div>
+          <h2 id="parts-title">Every part of the logo has a job.</h2>
+          <ul class="jobs">
+            <li data-part="front"><i style="--c:#F6F3EC"></i><p><b>White paper</b> is the clip that pastes next.</p></li>
+            <li data-part="back"><i style="--c:#2473D8"></i><p><b>The blue sheet</b> slides out from behind a card you pick up.</p></li>
+            <li data-part="fold"><i class="tri" style="--c:#E87E24"></i><p><b>The orange fold</b> means it’s pinned, so it stays on the left.</p></li>
+            <li data-part="dash"><i class="bar-shape" style="--c:#C9372C"></i><p><b>The red dash</b> marks what’s on your clipboard now.</p></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="block keys" id="keys" aria-labelledby="keys-title">
+      <div class="inner keys-grid">
+        <div>
+          <h2 id="keys-title">Or never open it.</h2>
+          <p class="body">Your nine newest clips each have a key. Press it anywhere and the clip lands where your cursor is.</p>
+          <div class="nine" aria-label="Control, Command and a number from 1 to 9"><kbd>⌃</kbd><kbd>⌘</kbd><kbd class="roll" id="roll">1</kbd></div>
+        </div>
+        <dl class="list">
+          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>V</kbd></dt><dd>Open the shelf</dd></div>
+          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>T</kbd></dt><dd>Copy text from anything on screen</dd></div>
+          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>B</kbd></dt><dd>Paste the next clip in a queue</dd></div>
+          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>G</kbd></dt><dd>Open the full window</dd></div>
+          <div class="private"><dt>Private</dt><dd>There is no account and no network code. Keys and tokens stay covered until you ask, and password managers are ignored.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="block get" id="get" aria-labelledby="get-title">
+      <div class="inner get-grid">
+        <div>
+          <h2 id="get-title">Put it in your notch.</h2>
+          <p class="body">For Macs with Apple silicon and macOS 14 or later. No notch? It hangs from the top edge instead.</p>
+          <a class="button ink" href="https://github.com/Swight5/Pastability/releases/download/v5.1.0/Pastability-v5.1.0-macOS-arm64.zip">Download version 5.1</a>
+          <p class="note">A 1.8 MB zip from GitHub, where you can also <a href="https://github.com/Swight5/Pastability/releases">see what’s new</a>.</p>
+        </div>
+        <ol class="steps">
+          <li><b>Unzip it</b> and move Pastability to Applications.</li>
+          <li><b>Open it.</b> If macOS stops you, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
+          <li><b>Allow Accessibility</b> when it asks, so it can paste for you.</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>Pastability</span>
+    <a href="https://github.com/Swight5/Pastability">Source code</a>
+    <a href="https://github.com/Swight5/Pastability/blob/main/LICENSE">MIT license</a>
+    <a href="https://github.com/Swight5/Pastability/issues">Report a problem</a>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

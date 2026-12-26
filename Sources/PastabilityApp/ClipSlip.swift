@@ -194,7 +194,7 @@ struct SlipActions: View {
             Menu {
                 ClipMenu(item: item, controller: controller, onTransform: onTransform, onEdit: onEdit)
             } label: {
-                SlipIcon(symbol: "ellipsis")
+                SlipIcon(symbol: "ellipsis", isPainted: true)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -236,7 +236,7 @@ struct ClipMenu: View {
         kindActions
         Divider()
         Button(item.isPinned ? "Unpin" : "Pin") { controller.togglePin(item) }
-        Menu("Move to Workspace") {
+        Menu("Move to Gallery") {
             Button("None") { controller.assignWorkspace(nil, to: [item.id]) }
             Divider()
             ForEach(controller.workspaces) { workspace in

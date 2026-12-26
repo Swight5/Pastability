@@ -58,7 +58,6 @@ final class NotchShelfController {
     private var collapseDeadline: Date?
     private var dropBaseline = 0
     private var dragContents: IncomingDrag?
-    private var wheelTarget: CGFloat?
 
     /// Apps that also live in the notch. While one runs, Pastability sits beside the notch by default.
     private static let notchAppIDs: Set<String> = ["com.ebullioscopic.atoll", "theboringteam.boringnotch", "lo.cafe.notchnook", "com.henrikruscon.alcove"]
@@ -168,8 +167,11 @@ final class NotchShelfController {
         refresh()
         guard let panel, controller.settings.notchShelfEnabled else { return }
         controller.rememberFrontmostAppIfExternal()
-        // Start at the newest clip each time, with its card ready to paste.
-        if !controller.islandIsExpanded { controller.selectedItemID = nil }
+        // Start at the newest clip each time, in the middle and ready to paste.
+        if !controller.islandIsExpanded {
+            controller.selectedItemID = nil
+            controller.selectedSnippetID = nil
+        }
         if !controller.islandIsExpanded || activateForTyping { openedPassively = !activateForTyping }
 
         panel.acceptsKeyboard = true
@@ -201,6 +203,9 @@ final class NotchShelfController {
         controller.showingQuickNoteComposer = false
         controller.incomingDrag = nil
         controller.shelfTypingRequest = nil
+        controller.shelfShowsGalleries = false
+        // An open gallery of yours collects what you copy. Closed, it no longer should.
+        controller.gallery = .all
 
         openedPassively = false
         panel.ignoresMouseEvents = true
@@ -313,36 +318,19 @@ final class NotchShelfController {
         collapse()
     }
 
-    /// The gallery runs sideways, so an ordinary up-and-down wheel or swipe moves it too.
+    /// The line of gallery names runs sideways, so an ordinary wheel or swipe moves it too. The stage looks after itself.
     private func scrollSideways(_ event: NSEvent) -> Bool {
         guard let panel, event.window === panel, abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
               let content = panel.contentView,
               let scroll = content.hitTest(content.convert(event.locationInWindow, from: nil))?.enclosingScrollView,
-              let document = scroll.documentView,
+              let document = scroll.documentView, StageDriver.inside(document) == nil,
               document.frame.width > scroll.contentSize.width + 1, document.frame.height <= scroll.contentSize.height + 1
         else { return false }
-
         let clip = scroll.contentView
-        let limit = document.frame.width - scroll.contentSize.width
-        if event.hasPreciseScrollingDeltas {
-            clip.scroll(to: NSPoint(x: min(max(clip.bounds.minX - event.scrollingDeltaY, 0), limit), y: clip.bounds.minY))
-            scroll.reflectScrolledClipView(clip)
-        } else {
-            // A clicky wheel moves in steps; glide between them.
-            let from = wheelTarget ?? clip.bounds.minX
-            let target = min(max(from - event.scrollingDeltaY * 46, 0), limit)
-            wheelTarget = target
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.26
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                clip.animator().setBoundsOrigin(NSPoint(x: target, y: clip.bounds.minY))
-            }, completionHandler: { [weak self] in
-                Task { @MainActor in
-                    if self?.wheelTarget == target { self?.wheelTarget = nil }
-                    scroll.reflectScrolledClipView(clip)
-                }
-            })
-        }
+        let distance = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24)
+        let x = min(max(clip.bounds.minX - distance, 0), document.frame.width - scroll.contentSize.width)
+        clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+        scroll.reflectScrolledClipView(clip)
         return true
     }
 
@@ -438,7 +426,7 @@ final class NotchShelfController {
 
     static func layout(screenWidth: CGFloat, screenHeight: CGFloat, notch: ClosedRange<CGFloat>?, barHeight: CGFloat, isBeside: Bool) -> ShelfLayout {
         let margin: CGFloat = 40
-        let width = min(780, screenWidth - 2 * margin)
+        let width = min(700, screenWidth - 2 * margin)
         let center = notch.map { ($0.lowerBound + $0.upperBound) / 2 } ?? screenWidth / 2
         let windowWidth = width + 2 * margin
         let windowX = center - windowWidth / 2

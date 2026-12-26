@@ -125,7 +125,7 @@ public enum ProFeature: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .transforms: "All \(SmartActionID.allCases.count) transforms"
         case .pasteQueue: "Paste queue"
-        case .workspaces: "Custom workspaces"
+        case .workspaces: "Your own galleries"
         case .snippets: "Unlimited snippets"
         case .insights: "Insights"
         }

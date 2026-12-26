@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One clip in the shelf's gallery. Click copies, double-click pastes, and it drags into any app.
 struct ShelfCard: View {
-    static let size = CGSize(width: 158, height: 164)
+    static let size = CGSize(width: 190, height: 164)
 
     let match: SearchMatch
     let controller: PastabilityController
@@ -25,21 +25,23 @@ struct ShelfCard: View {
         let isCopied = controller.recentlyCopiedID == item.id
         let isSelected = controller.selectedIDs.contains(item.id)
         let lifted = hover.isOn || isActive
+        // Buttons only on the full-size card. On the small ones they would be too small to hit.
+        let showsActions = hover.isOn && isActive && !controller.isSelectionMode
         let tone = ShelfCardFace.tone(for: item, isActive: isActive)
 
         ShelfCardFace(
             match: match, controller: controller, isActive: isActive, copyOffset: lifted ? 1 : 0,
-            quickNumber: controller.isSelectionMode ? nil : quickNumber, showsFooterText: !hover.isOn || controller.isSelectionMode
+            quickNumber: controller.isSelectionMode ? nil : quickNumber, showsFooterText: !showsActions
         )
         .overlay {
-            CardInteraction(onClick: click, onDoubleClick: { if !controller.isSelectionMode { controller.pasteItem(item) } }) { view, event in
+            CardInteraction(onClick: click, onDoubleClick: pasteClicked) { view, event in
                 let selection = controller.shelfMatches.map(\.item).filter { controller.selectedIDs.contains($0.id) }
                 let dragged = isSelected && selection.count > 1 ? selection : [item]
                 ClipDragger.shared.begin(dragged, controller: controller, from: view, event: event)
             }
         }
         .overlay(alignment: .bottom) {
-            if hover.isOn, !controller.isSelectionMode { hoverActions.environment(\.slipTone, tone)
+            if showsActions { hoverActions.environment(\.slipTone, tone)
                     // The footer's text leaves first, so the two never overlap.
                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.07)), removal: .opacity.animation(.linear(duration: 0.05))))
             }
@@ -92,6 +94,12 @@ struct ShelfCard: View {
         }
     }
 
+    /// The first click may have moved another card under the pointer, so this pastes the clip that click picked.
+    private func pasteClicked() {
+        guard !controller.isSelectionMode, let clicked = controller.shelfActive(in: controller.shelfMatches)?.item else { return }
+        controller.pasteItem(clicked)
+    }
+
     private var hoverActions: some View {
         HStack(spacing: 0) {
             SlipIconButton(symbol: "arrow.turn.down.left", label: "Paste", size: 26) { controller.pasteItem(item) }
@@ -115,6 +123,8 @@ struct ShelfCardFace: View {
     var copyOffset: CGFloat = 0
     var quickNumber: Int?
     var showsFooterText = true
+    /// Set on the top card of a stack: its footer names the gallery instead of the clip.
+    var gallery: GalleryInfo?
 
     private static let radius: CGFloat = 14
     private var item: ClipItem { match.item }
@@ -136,7 +146,7 @@ struct ShelfCardFace: View {
             ZStack(alignment: .topLeading) { content(concealed: concealed) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()
-            footer
+            if let gallery { stackFooter(gallery) } else { footer }
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
         .background {
@@ -180,6 +190,23 @@ struct ShelfCardFace: View {
         .padding(.horizontal, 10)
         .frame(height: 32)
         .frame(maxWidth: .infinity)
+        .background(footerFill)
+    }
+
+    private func stackFooter(_ gallery: GalleryInfo) -> some View {
+        HStack(spacing: 7) {
+            if let dot = gallery.dot {
+                Circle().fill(dot).overlay(Circle().stroke(Brand.ink, lineWidth: 1.5)).frame(width: 10, height: 10)
+            } else {
+                Image(systemName: gallery.symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(tone.text).accessibilityHidden(true)
+            }
+            Text(gallery.title).font(.system(size: 13, weight: .heavy)).foregroundStyle(tone.text)
+            Spacer(minLength: 4)
+            Text("\(gallery.count)").font(.system(size: 12, weight: .bold)).monospacedDigit().foregroundStyle(footnote)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 11)
+        .frame(height: 32)
         .background(footerFill)
     }
 
@@ -320,11 +347,13 @@ struct Caption: View {
 struct SnippetCard: View {
     let snippet: SnippetItem
     let controller: PastabilityController
+    let isActive: Bool
     @StateObject private var hover = HoverState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let tone = SlipTone.ink
+        let tone = isActive ? SlipTone.paper : .ink
+        let lifted = hover.isOn || isActive
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(snippet.title).font(.system(size: 13, weight: .bold)).foregroundStyle(tone.text).lineLimit(1)
@@ -335,7 +364,7 @@ struct SnippetCard: View {
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             HStack(spacing: 0) {
-                if hover.isOn {
+                if hover.isOn, isActive {
                     SlipIconButton(symbol: "square.on.square", label: "Copy Snippet", size: 26) { controller.useSnippet(snippet, copyOnly: true) }
                     Spacer()
                     SlipIconButton(symbol: "trash", label: "Delete Snippet", isDanger: true, size: 26) {
@@ -349,16 +378,19 @@ struct SnippetCard: View {
             }
             .padding(.horizontal, 6)
             .frame(height: 32)
-            .background(Brand.paper.opacity(0.05))
+            .background(tone.isPaper ? Brand.ink.opacity(0.07) : Brand.paper.opacity(0.05))
         }
         .frame(width: ShelfCard.size.width, height: ShelfCard.size.height)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .background { SlipBackground(tone: tone, radius: 14, fold: 25, peel: 0, copyOffset: hover.isOn ? 1 : 0) }
+        .background { SlipBackground(tone: tone, radius: 14, fold: 25, peel: 0, copyOffset: lifted ? 1 : 0) }
         .contentShape(Rectangle())
-        .offset(x: hover.isOn && !reduceMotion ? 2 : 0, y: hover.isOn && !reduceMotion ? 1 : 0)
-        .animation(reduceMotion ? nil : Motion.peel, value: hover.isOn)
+        .offset(x: lifted && !reduceMotion ? 2 : 0, y: lifted && !reduceMotion ? 1 : 0)
+        .animation(reduceMotion ? nil : Motion.peel, value: lifted)
         .onHover { hover.isOn = $0 }
-        .onTapGesture { controller.useSnippet(snippet) }
+        .onTapGesture {
+            withAnimation(reduceMotion ? nil : Motion.glide) { controller.selectedSnippetID = snippet.id }
+            controller.useSnippet(snippet)
+        }
         .environment(\.slipTone, tone)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Snippet, \(snippet.title)")

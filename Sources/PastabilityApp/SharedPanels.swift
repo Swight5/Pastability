@@ -50,10 +50,15 @@ struct ClipKeyCommands: View {
     let controller: PastabilityController
     /// The clips in the order this surface shows them.
     let matches: () -> [SearchMatch]
+    /// The shelf starts in the middle of its clips, so it says itself which one is active.
+    var isShelf = false
     let onTransform: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var active: ClipItem? { controller.activeMatch(in: matches())?.item }
+    private var active: ClipItem? {
+        let matches = matches()
+        return (isShelf ? controller.shelfActive(in: matches) : controller.activeMatch(in: matches))?.item
+    }
 
     var body: some View {
         KeyCommands {
@@ -88,7 +93,9 @@ struct ClipKeyCommands: View {
     }
 
     private func move(_ delta: Int) {
-        withAnimation(reduceMotion ? nil : Motion.glide) { controller.moveSelection(by: delta, in: matches()) }
+        withAnimation(reduceMotion ? nil : Motion.glide) {
+            if isShelf { controller.moveShelf(by: delta) } else { controller.moveSelection(by: delta, in: matches()) }
+        }
     }
 }
 
@@ -249,7 +256,7 @@ struct WorkspaceComposer: View {
     private let colors = [("Blue", "#2473D8"), ("Orange", "#E87E24"), ("Red", "#C9372C"), ("Green", "#2EC47A")]
 
     var body: some View {
-        ComposerCard(title: "New Workspace") {
+        ComposerCard(title: "New Gallery") {
             TextField("Name", text: $controller.newWorkspaceName).fieldBox().focused($focused).onSubmit(save)
             HStack(spacing: 6) {
                 ForEach(colors, id: \.1) { name, hex in
@@ -269,7 +276,7 @@ struct WorkspaceComposer: View {
                 }
             }
             ComposerButtons(
-                saveTitle: "Add Workspace",
+                saveTitle: "Add Gallery",
                 canSave: !controller.newWorkspaceName.trimmingCharacters(in: .whitespaces).isEmpty,
                 onCancel: close, onSave: save
             )
@@ -432,8 +439,20 @@ struct NoClipsNote: View {
     let controller: PastabilityController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// A gallery with nothing in it yet, as opposed to a search that found nothing.
+    private var emptyGallery: (title: String, message: String)? {
+        guard controller.searchQuery.isEmpty, controller.dateRange == .allTime, controller.activeTagFilter == nil else { return nil }
+        switch controller.gallery {
+        case .pinned: return ("Nothing pinned yet", "Pin a clip and it stays here, however old it gets.")
+        case .mine: return ("“\(controller.activeWorkspace?.name ?? "This gallery")” is empty", "Copy something while it’s open, or right-click a clip and choose Move to Gallery.")
+        default: return nil
+        }
+    }
+
     var body: some View {
-        if controller.isFiltering {
+        if let emptyGallery {
+            EmptyNote(title: emptyGallery.title, message: emptyGallery.message) { EmptyView() }
+        } else if controller.isFiltering {
             EmptyNote(title: "No clips match", message: "Try another word, or show everything.") {
                 Button("Show All Clips") { withAnimation(reduceMotion ? nil : Motion.glide) { controller.resetFilters() } }
                     .buttonStyle(.slip(.primary))
@@ -447,17 +466,37 @@ struct NoClipsNote: View {
 /// Dates, sort order and clean-up. Used by both surfaces.
 struct ViewOptionsMenu: View {
     @Bindable var controller: PastabilityController
+    /// Tucks dates and sorting into submenus.
+    var isCompact = false
 
     var body: some View {
+        if isCompact {
+            Menu("Show") { dates.labelsHidden() }
+            Menu("Sort By") { sorting.labelsHidden() }
+        } else {
+            dates
+            sorting
+            Divider()
+        }
+        actions
+    }
+
+    private var dates: some View {
         Picker("Show", selection: $controller.dateRange) {
             ForEach(DateRangeFilter.allCases) { Text($0.displayName).tag($0) }
         }
         .pickerStyle(.inline)
+    }
+
+    private var sorting: some View {
         Picker("Sort By", selection: $controller.sortOrder) {
             ForEach(ClipSortOrder.allCases) { Text($0.displayName).tag($0) }
         }
         .pickerStyle(.inline)
-        Divider()
+    }
+
+    @ViewBuilder
+    private var actions: some View {
         Button("Select Clips") { controller.isSelectionMode = true }
         Menu("Clear Unpinned Clips") {
             Button("Older Than 7 Days") { controller.clearUnpinnedHistory(olderThanDays: 7) }
