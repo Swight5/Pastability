@@ -16,6 +16,14 @@ enum DebugSnapshots {
             _ = demoController(URL(fileURLWithPath: arguments[flag + 1], isDirectory: true))
             return true
         }
+        if arguments.contains("--check-wall") {
+            checkWall()
+            return true
+        }
+        if arguments.contains("--check-personal") {
+            checkPersonal()
+            return true
+        }
         if arguments.contains("--check-typing") {
             checkTyping()
             return true
@@ -167,6 +175,19 @@ enum DebugSnapshots {
         shelf.refresh()
         check("Turning the shelf off hides it", !panel.isVisible)
         shelf.stop()
+        check("The real clipboard is left alone", !holdsDemoText(.general))
+    }
+
+    /// Passes an event through the app's queue, which makes it the current one, as macOS does before it hands a key to a window.
+    static func take(_ event: NSEvent) {
+        NSApp.postEvent(event, atStart: true)
+        _ = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true)
+    }
+
+    /// True when made-up text from these checks got onto a clipboard.
+    static func holdsDemoText(_ pasteboard: NSPasteboard) -> Bool {
+        let text = pasteboard.string(forType: .string) ?? ""
+        return ["paper-weights", "packaging arrives", "func fold(", "launch note", "Harbour Lane"].contains { text.contains($0) }
     }
 
     /// Stands in for macOS when something is dropped, so no real drag has to happen.
@@ -329,6 +350,7 @@ enum DebugSnapshots {
                 with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             ) else { return }
+            take(event)
             if !panel.performKeyEquivalent(with: event) { panel.sendEvent(event) }
             wait(0.12)
         }
@@ -362,6 +384,13 @@ enum DebugSnapshots {
             && !controller.shelfMatches.isEmpty && controller.shelfMatches.allSatisfy { $0.item.kind == .text } }
         press("\u{1B}", code: 53)
         soon("Esc goes back to all clips") { controller.gallery == .all && controller.islandIsExpanded }
+        // Two buttons share the Return key, and each has to answer to its own. A screenshot pastes as a picture, or as the words in it.
+        controller.selectedItemID = controller.items.first { $0.kind == .screenshot }?.id
+        wait(0.3)
+        press("\r", code: 36)
+        soon("Return pastes the clip in the middle") { controller.pasteboard.string(forType: .string) == nil && controller.pasteboard.canReadObject(forClasses: [NSImage.self]) }
+        press("\r", code: 36, flags: .shift)
+        soon("⇧↩ pastes it as plain text") { controller.pasteboard.string(forType: .string) == "Invoice 0042 Harbour Print" }
 
         press("\u{1B}", code: 53)
         wait(0.6)
@@ -388,7 +417,11 @@ enum DebugSnapshots {
         defer { try? FileManager.default.removeItem(at: vault) }
         NSApp.setActivationPolicy(.accessory)
         NSApp.finishLaunching()
-        let before = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let app = NSWorkspace.shared.frontmostApplication, before = app?.processIdentifier
+        // macOS brings a program that was just started to the front. The real app has long been in the background by now.
+        pump(0.4)
+        app?.activate()
+        pump(0.4)
         let controller = demoController(vault)
         let shelf = NotchShelfController(controller: controller)
         shelf.start()
@@ -398,11 +431,12 @@ enum DebugSnapshots {
         guard let panel = shelf.panel else { return check("The shelf has a window", false) }
         check("Opened by shortcut, it has the keyboard", panel.isKeyWindow)
         check("Search is ready for typing", panel.firstResponder is NSTextView)
-        func press(_ characters: String, code: UInt16) {
+        func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) {
             guard let event = NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             ) else { return }
+            take(event)
             NSApp.sendEvent(event)
             pump(0.05)
         }
@@ -413,6 +447,16 @@ enum DebugSnapshots {
         check("Space types a space while searching", controller.searchQuery == "paper " && controller.shelfPanel == nil)
         press("\u{1B}", code: 53)
         check("Esc clears the search", controller.searchQuery.isEmpty && controller.islandIsExpanded)
+        controller.selectedItemID = controller.items.first { $0.kind == .screenshot }?.id
+        controller.islandPinnedOpen = true
+        pump(0.2)
+        press("\r", code: 36)
+        pump(0.1)
+        check("Return pastes from the search field", controller.pasteboard.string(forType: .string) == nil && controller.pasteboard.canReadObject(forClasses: [NSImage.self]))
+        press("\r", code: 36, flags: .shift)
+        pump(0.1)
+        check("⇧↩ pastes plain text from the search field", controller.pasteboard.string(forType: .string) == "Invoice 0042 Harbour Print")
+        controller.islandPinnedOpen = false
         press("\u{1B}", code: 53)
         pump(0.5)
         check("Esc again closes the shelf", !controller.islandIsExpanded)
@@ -544,7 +588,7 @@ enum DebugSnapshots {
         func settings(_ name: String, _ configure: (PastabilityController) -> Void) {
             let controller = demoController(vault)
             configure(controller)
-            render(SettingsPane(tab: controller.settingsTab, controller: controller).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 540, height: 560), to: output.appendingPathComponent("settings-\(name).png"))
+            render(SettingsPane(tab: controller.settingsTab, controller: controller).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: SettingsTabController.paneSize.width, height: SettingsTabController.paneSize.height), to: output.appendingPathComponent("settings-\(name).png"))
         }
 
         shelf("clips") { _ in }
@@ -571,9 +615,28 @@ enum DebugSnapshots {
         shelf("detail-pinned") { $0.shelfDetailOpen = true; $0.selectedItemID = $0.items.first(where: \.isPinned)?.id; $0.qrPreviewClipID = $0.selectedItemID }
         shelf("transform") { $0.transformSurface = .island; $0.selectedItemID = $0.items.first { $0.kind == .link }?.id }
         shelf("transform-locked") { $0.previewPlan(.free); $0.transformSurface = .island }
+        shelf("new-gallery") { $0.showingNewWorkspaceComposer = true; $0.newWorkspaceSticker = .rocket; $0.newWorkspaceColorHex = "#FF6FA5" }
         shelf("note") { $0.showingQuickNoteComposer = true }
         shelf("snippet") { $0.islandTab = .snippets; $0.showingNewSnippetComposer = true }
         shelf("edit") { $0.beginEditing($0.shelfMatches[0].item) }
+        func wall(_ controller: PastabilityController, _ side: ColorWallModel.Side = .wall) {
+            controller.gallery = .kind(.color)
+            controller.wall.side = side
+            for (hex, name, note, source) in [
+                ("#0A8F86", "Harbour Teal", "Shop sign", "Safari"), ("#FF6FA5", "Bubblegum", "", "Figma"), ("#F2B632", "Sunday Yellow", "Covers", "Preview"), ("#2473D8", "Copy Blue", "The sheet behind", nil), ("#5B3A8C", "Plum Ink", "", "Mail"), ("#B7D3C6", "Mint Paper", "", nil)
+            ] { controller.colors.add(hex: hex, name: name, note: note, origin: source == nil ? .mixed : .screen, sourceAppName: source) }
+        }
+        shelf("wall") { wall($0) }
+        shelf("wall-picked") { wall($0); $0.wall.selected = 1137 }
+        shelf("wall-point") { wall($0); $0.wall.point(at: CGPoint(x: 300, y: 130)) }
+        shelf("wall-pin") { wall($0); $0.wall.isHoldingPin = true; $0.wall.point(at: CGPoint(x: 300, y: 170)) }
+        shelf("wall-close") { wall($0); $0.wall.resize(CGSize(width: 616, height: 306)); $0.wall.fly(to: 1137) }
+        shelf("wall-middle") { wall($0); $0.wall.resize(CGSize(width: 616, height: 306)); $0.wall.zoom(by: 3.6, around: CGPoint(x: 200, y: 90)); $0.wall.selected = 445 }
+        shelf("wall-search") { wall($0); $0.searchQuery = "dusty teal" }
+        shelf("wall-mine") { wall($0, .mine); $0.wall.selectedPin = $0.colors.pins[2].id }
+        shelf("wall-mine-empty") { $0.gallery = .kind(.color); $0.wall.side = .mine }
+        shelf("wall-copied") { wall($0, .copied) }
+        shelf("wall-mix") { wall($0); $0.wall.selected = 1137; $0.mixColor(on: .island) }
         shelf("closed", isOpen: false) { _ in }
         shelf("closed-news", isOpen: false) { $0.setCompleted("Link saved", symbol: "link") }
         shelf("closed-queue", isOpen: false) { $0.pasteQueue = [$0.items[0].id] }
@@ -592,6 +655,12 @@ enum DebugSnapshots {
         studio("transform") { $0.transformSurface = .studio; $0.selectedItemID = $0.items.first { $0.kind == .link }?.id }
         studio("snippets") { $0.studioSection = .snippets; $0.showingNewSnippetComposer = true }
         studio("insights") { $0.studioSection = .insights }
+        studio("wall") { wall($0); $0.wall.selected = 1137 }
+        studio("wall-close") { wall($0); $0.wall.resize(CGSize(width: 840, height: 520)); $0.wall.fly(to: 2461) }
+        studio("wall-mine") { wall($0, .mine); $0.wall.selectedPin = $0.colors.pins[0].id }
+        studio("wall-mix") { wall($0); $0.wall.selected = 445; $0.mixColor(on: .studio) }
+        studio("wall-copied") { wall($0, .copied) }
+        studio("new-gallery") { $0.showingNewWorkspaceComposer = true }
         studio("insights-locked") { $0.studioSection = .insights; $0.previewPlan(.free) }
 
         settings("general") { _ in }
@@ -603,7 +672,25 @@ enum DebugSnapshots {
         settings("plan-pro") { $0.settingsTab = .plan; $0.previewPlan(.pro(License(licensee: "Ada Lovelace"))) }
         settings("about") { $0.settingsTab = .about }
 
-        render(WelcomeView(controller: demoController(vault), onFinish: {}), CGSize(width: 560, height: 500), to: output.appendingPathComponent("welcome.png"))
+        settings("look") { wall($0); $0.settingsTab = .look }
+        settings("look-loud") { $0.settingsTab = .look; $0.settings.look = Profile.loudExample.applied(to: $0.settings).look; Theme.shared.wear($0.settings.look) }
+        settings("keyboard") { $0.settingsTab = .keyboard }
+        for shape in KeyboardInfo.Shape.allCases {
+            for hasPad in [false, true] {
+                render(
+                    KeyboardSpecimen(controller: demoController(vault), keyboard: KeyboardInfo(id: 9, name: "\(shape.title), \(hasPad ? "number pad" : "compact")", shape: shape, hasNumberPad: hasPad)),
+                    CGSize(width: 700, height: 330), to: output.appendingPathComponent("keyboard-\(shape.rawValue)\(hasPad ? "-pad" : "").png")
+                )
+            }
+        }
+        for step in QuizModel.Step.allCases {
+            let controller = demoController(vault)
+            let quiz = QuizModel(controller: controller, isFirstRun: step != .result, step: .hello)
+            quiz.profile = .loudExample
+            quiz.go(to: step)
+            render(WelcomeView(controller: controller, quiz: quiz, onFinish: {}), WelcomeView.size, to: output.appendingPathComponent("quiz-\(step.rawValue)-\(step).png"))
+        }
+        Theme.shared.wear(ShelfLook())
         render(ToastView(message: "Copied to clipboard", symbol: "square.on.square"), CGSize(width: 300, height: 100), to: output.appendingPathComponent("toast.png"))
         render(ButtonSpecimen(), CGSize(width: 520, height: 300), to: output.appendingPathComponent("buttons.png"))
         HoverState.startsOn = true
@@ -642,7 +729,8 @@ enum DebugSnapshots {
         window.close()
     }
 
-    private static func demoController(_ vault: URL) -> PastabilityController {
+    static func demoController(_ vault: URL) -> PastabilityController {
+        Theme.shared.wear(ShelfLook())
         try? FileManager.default.removeItem(at: vault)
         let store = LocalVaultStore(baseDirectory: vault, backupDirectory: vault.appendingPathComponent("Backups"))
         let imageID = UUID()
@@ -686,7 +774,9 @@ enum DebugSnapshots {
             }
         }
         try? store.saveClips(clips)
-        let controller = PastabilityController(store: store)
+        // A clipboard of its own. The real one belongs to whoever is using this Mac.
+        let controller = PastabilityController(store: store, pasteboard: .withUniqueName())
+        controller.settings.autoPasteOnSelect = false  // Never press ⌘V in whatever app is in front.
         controller.selectedItemID = clips[1].id
         return controller
     }
@@ -715,6 +805,27 @@ private struct FakeDesktop: View {
             UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9).fill(.black).frame(width: 185, height: 32)
         }
     }
+}
+
+private extension Profile {
+    static var loudExample: Profile {
+        var profile = Profile()
+        profile.purposes = [.design, .coding, .posting]
+        profile.order = Profile.suggestedOrder(for: profile.purposes)
+        profile.colors = ["#FF6FA5", "#2EC47A", "#F2B632"]
+        profile.energy = .loud
+        return profile
+    }
+}
+
+private struct KeyboardSpecimen: View {
+    @StateObject private var recorder: KeyRecorder
+    init(controller: PastabilityController, keyboard: KeyboardInfo) {
+        let recorder = KeyRecorder(controller: controller)
+        recorder.keyboard = keyboard
+        _recorder = StateObject(wrappedValue: recorder)
+    }
+    var body: some View { KeyboardDrawing(recorder: recorder).padding(20) }
 }
 
 private struct ButtonSpecimen: View {

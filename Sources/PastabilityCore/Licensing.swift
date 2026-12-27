@@ -134,8 +134,8 @@ public enum ProFeature: String, CaseIterable, Identifiable, Sendable {
     public var detail: String {
         switch self {
         case .transforms: "JSON, JWT, CSV, Base64, on-device summaries and more. Free includes \(SmartActionID.freeActions.count)."
-        case .pasteQueue: "Line up several clips, then paste them in order with ⌃⌘B."
-        case .workspaces: "Add your own beyond Work, Dev, Design and Drops."
+        case .pasteQueue: "Line up several clips, then paste them in order with one shortcut."
+        case .workspaces: "Add as many of your own as you like, each with its sticker and color."
         case .snippets: "Free keeps up to \(LicenseConfig.freeSnippetLimit)."
         case .insights: "See what you save, where it comes from and what you reuse."
         }

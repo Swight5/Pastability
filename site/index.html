@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pastability: a clipboard that lives in your Mac’s notch</title>
-  <meta name="description" content="Pastability keeps everything you copy on your Mac and hangs it from the notch: text, links, code, images and files, sorted into galleries.">
+  <meta name="description" content="Pastability keeps everything you copy and hangs it from your Mac’s notch: text, links, code, pictures and files, plus a wall of 5,400 numbered colors. Free for Mac, Windows and Linux.">
   <meta name="theme-color" content="#9C8B8E">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Pastability">
-  <meta property="og:description" content="Copy now. Paste whenever. A clipboard that lives in your Mac’s notch.">
+  <meta property="og:description" content="Copy now. Paste whenever. A clipboard that lives in your Mac’s notch. Free for Mac, Windows and Linux.">
   <meta property="og:image" content="https://pastability-app.vercel.app/og.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Loads beside the page, so a slow font server never holds up the shelf. -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" media="print" onload="this.media='all'">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap"></noscript>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&family=Yusei+Magic&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&family=Yusei+Magic&display=swap"></noscript>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -25,8 +25,9 @@
   <header class="bar">
     <a class="bar-name" href="#top"><img src="/logo.svg" alt="" width="26" height="26">Pastability</a>
     <nav class="bar-links" aria-label="Main">
-      <a class="wide" href="#galleries">Galleries</a>
+      <a class="wide" href="#wall">Colors</a>
       <a class="wide" href="#keys">Shortcuts</a>
+      <a class="wide" href="https://github.com/Swight5/Pastability">GitHub</a>
       <a href="#get">Download</a>
     </nav>
   </header>
@@ -43,12 +44,48 @@
         <div class="stage" id="stage" tabindex="0" role="group" aria-label="Clips. Use the arrow keys to move and Return to copy."></div>
         <p class="nothing" id="nothing" hidden>No clips match</p>
       </div>
-      <p class="hint" id="hint" aria-live="polite">Go on, click a card. It really copies.</p>
+      <p class="hint"><svg class="sketch" viewBox="0 0 60 44" width="60" height="44" aria-hidden="true"><path d="M52 40 C28 42 14 30 16 8"/><path d="M6 19 L16 6 L27 17"/></svg><span id="hint" aria-live="polite">Go on, click a card. It really copies.</span></p>
 
-      <h1 class="title"><span>Copy now.</span> <span>Paste whenever.</span></h1>
+      <h1 class="title"><span>Copy now.</span> <span class="under">Paste whenever.<svg class="sketch scrawl" viewBox="0 0 900 60" preserveAspectRatio="none" aria-hidden="true"><path d="M8 30 C220 12 520 10 884 22 C640 22 330 30 120 48 C300 40 470 38 640 44"/></svg></span></h1>
       <div class="hero-foot">
-        <p class="lead">Pastability keeps everything you copy and hangs it from your Mac’s notch. Point at the notch, pick a card, carry on.</p>
-        <a class="button" href="#get">Download for Mac</a>
+        <p class="lead">You copied it. Then you copied over it. Pastability keeps both, and hangs everything you copy from <span class="only-mac">your Mac’s notch</span><span class="only-pc">the top of your screen</span>.</p>
+        <a class="button" href="#get">Download for <span id="your-system">Mac</span></a>
+      </div>
+    </section>
+
+    <!-- Pencil is life without the app. Color is life with it. motion.js draws the lines as you scroll. -->
+    <section class="why" id="why" aria-labelledby="why-title">
+      <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><path d="M0 4.5H9" stroke="#141312" stroke-width="1.7"/></pattern></defs></svg>
+      <h2 id="why-title">You’ve done this.</h2>
+      <ol class="strip4">
+        <li class="panel4 p1">
+          <svg class="sketch strip-art" viewBox="0 0 560 400" role="img" aria-label="Pencil sketch. An orange cursor with a face happily selects an address, Kitchen door, 14 Harbour Lane, and presses Command C."><defs><clipPath id="cut1"><path d="M8 8 H552 L526 392 H8 Z"/></clipPath></defs><path class="sheet" d="M8 8 H552 L526 392 H8 Z"/><g clip-path="url(#cut1)"><path class="wash hatch" d="M84 356 H350 V376 H98 Z"/><path class="paper" d="M66 104 L338 98 L344 352 L70 358 Z"/><path d="M94 136 q8.0 -9 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path class="wash" d="M88 164 L318 160 L320 236 L90 240 Z"/><text x="100" y="194" font-size="27">Kitchen door</text><text x="100" y="225" font-size="19" textLength="208" lengthAdjust="spacingAndGlyphs">14 Harbour Lane, Unit 3</text><path d="M94 274 q8.0 -9 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path d="M94 310 q8.0 -9 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path class="wash" d="M392 92h50v50h-50Z"/><path d="M399 92 H435 Q442 92 442 99 V135 Q442 142 435 142 H399 Q392 142 392 135 V99 Q392 92 399 92 Z"/><path d="M392 136 V146 Q393 151 400 151 H434 Q441 151 442 146 V136"/><text x="417.0" y="125.28" font-size="23" text-anchor="middle">⌘</text><path class="wash" d="M456 96h50v50h-50Z"/><path d="M463 96 H499 Q506 96 506 103 V139 Q506 146 499 146 H463 Q456 146 456 139 V103 Q456 96 463 96 Z"/><path d="M456 140 V150 Q457 155 464 155 H498 Q505 155 506 150 V140"/><text x="481.0" y="129.28" font-size="23" text-anchor="middle">C</text><path d="M380 82 L368 68 M424 76 L422 58 M484 78 L490 60 M518 90 L534 80"/><g class="hero-arrow" transform="translate(306 216) rotate(0) scale(4.1)"><path class="real" d="M3 2 31 26 19 27 14 39Z" fill="#E87E24" stroke="#141312" stroke-width="1.7" stroke-linejoin="round"/><g fill="none" stroke="#141312" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path class="real" d="M10.6 18.6q1.4-2.2 2.8 0M16.4 20.4q1.4-2.2 2.8 0M11.8 23.2q2.2 2.6 4.8 1"/></g></g></g><path class="frame" d="M8 8 H552 L526 392 H8 Z"/></svg>
+          <p class="cap">You copy the address.</p>
+        </li>
+        <li class="panel4 p2">
+          <svg class="sketch strip-art" viewBox="0 0 560 400" role="img" aria-label="Pencil sketch. The cursor stares at a bowl of noodles with stars in its eyes. Behind it, the slip with the address blows away."><defs><clipPath id="cut2"><path d="M34 8 H552 V392 H8 Z"/></clipPath></defs><path class="sheet" d="M34 8 H552 V392 H8 Z"/><g clip-path="url(#cut2)"><path class="wash hatch" d="M120 352 H330 L352 372 H140 Z"/><path d="M306 108 L226 240 M336 116 L250 244"/><path class="paper" d="M88 244 C92 306 136 346 178 350 H266 C308 346 350 306 354 244 Z"/><path class="paper" d="M88 240 A133 32 0 1 1 354 240 A133 32 0 1 1 88 240 Z"/><path class="paper" d="M150 236 A24 15 0 1 1 198 236 A24 15 0 1 1 150 236 Z"/><path d="M168 236 A7 5 0 1 1 182 236 A7 5 0 1 1 168 236 Z"/><path d="M208 236 q13 -13 26 0 t26 0 t26 0 t26 0 M218 252 q13 -13 26 0 t26 0 t26 0"/><path class="wash hatch" d="M250 344 C300 336 336 300 346 262 L320 270 C306 306 286 326 250 344 Z"/><path d="M128 196 q-15 -20 0 -40 t0 -40 M172 184 q-15 -18 0 -36 t0 -34"/><g class="slip"><path class="paper" d="M428 96 L514 72 L530 132 L446 156 Z"/><text x="446" y="126" font-size="19" transform="rotate(-15 446 126)">address</text><path d="M418 152 L396 170 M432 168 L412 186 M410 128 L386 140"/></g><g class="hero-arrow" transform="translate(364 196) rotate(0) scale(4.1)"><path class="real" d="M3 2 31 26 19 27 14 39Z" fill="#E87E24" stroke="#141312" stroke-width="1.7" stroke-linejoin="round"/><g fill="none" stroke="#141312" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path class="real" d="M12 15.4l.8 1.8 1.9.2-1.4 1.3.4 1.9-1.7-1-1.7 1 .4-1.9-1.4-1.3 1.9-.2ZM18.6 18.6l.7 1.6 1.7.2-1.2 1.1.3 1.7-1.5-.9-1.5.9.3-1.7-1.2-1.1 1.7-.2Z" fill="#F6F3EC" stroke-width=".7"/><path class="real" d="M12.6 24.4q1 3 3.6 1.4Z" fill="#141312" stroke-width=".8"/></g></g></g><path class="frame" d="M34 8 H552 V392 H8 Z"/></svg>
+          <p class="cap">Then one cute picture.</p>
+        </li>
+        <li class="panel4 p3">
+          <svg class="sketch strip-art" viewBox="0 0 560 400" role="img" aria-label="Pencil sketch. The cursor dives onto a huge Command V key. Tap!"><defs><clipPath id="cut3"><path d="M8 8 H526 L552 392 H8 Z"/></clipPath></defs><path class="sheet" d="M8 8 H526 L552 392 H8 Z"/><g clip-path="url(#cut3)"><path d="M435 258 L712 250 M435 287 L706 334 M442 312 L690 395 M439 362 L638 499 M399 366 L594 554 M383 383 L544 598 M360 388 L493 631 M348 437 L420 662 M302 440 L315 681 M273 408 L239 679 M249 426 L186 668 M208 421 L95 633 M202 372 L25 586 M164 376 L-22 541 M167 339 L-65 483 M159 314 L-99 415 M113 287 L-124 319 M139 261 L-128 260 M130 224 L-117 166 M127 190 L-93 94 M157 178 L-65 41 M175 153 L-15 -24 M195 143 L26 -63 M234 134 L118 -120 M238 102 L157 -136 M273 99 L243 -155 M306 108 L329 -156 M340 122 L429 -135 M357 129 L476 -116 M385 142 L550 -69 M419 142 L598 -26 M431 172 L645 34 M428 216 L690 128 M437 227 L701 165" class="thin"/><path class="wash hatch" d="M96 356 H400 L420 380 H116 Z"/><path class="wash" d="M104 190h128v128h-128Z"/><path d="M111 190 H225 Q232 190 232 197 V311 Q232 318 225 318 H111 Q104 318 104 311 V197 Q104 190 111 190 Z"/><path d="M104 312 V335 Q105 340 112 340 H224 Q231 340 232 335 V312"/><text x="168.0" y="275.24" font-size="59" text-anchor="middle">⌘</text><path class="wash" d="M252 204h128v128h-128Z"/><path d="M259 204 H373 Q380 204 380 211 V325 Q380 332 373 332 H259 Q252 332 252 325 V211 Q252 204 259 204 Z"/><path d="M252 326 V335 Q253 340 260 340 H372 Q379 340 380 335 V326"/><text x="316.0" y="289.24" font-size="59" text-anchor="middle">V</text><text class="sfx" x="352" y="158" font-size="62" transform="rotate(-9 352 158)">TAP!</text><g class="hero-arrow" transform="translate(322 236) rotate(0) scale(3.7)"><path class="real" d="M3 2 31 26 19 27 14 39Z" fill="#E87E24" stroke="#141312" stroke-width="1.7" stroke-linejoin="round"/><g fill="none" stroke="#141312" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><path class="real" d="M10.2 18.2l3.2.7M16.2 20l3.2.7M12.4 23.8q2.6 1.2 4.4-.9"/></g></g></g><path class="frame" d="M8 8 H526 L552 392 H8 Z"/></svg>
+          <p class="cap">“Which door?” You paste.</p>
+        </li>
+        <li class="panel4 p4">
+          <svg class="sketch strip-art" viewBox="0 0 560 400" role="img" aria-label="Pencil sketch. A chat with the courier. They ask which door, and the answer is a picture of noodles. The cursor screams."><defs><clipPath id="cut4"><path d="M8 8 H552 V392 H34 Z"/></clipPath></defs><path class="sheet" d="M8 8 H552 V392 H34 Z"/><g clip-path="url(#cut4)"><path d="M574 259 L850 265 M561 271 L847 304 M563 289 L837 359 M567 310 L821 409 M562 342 L782 486 M551 358 L751 527 M522 347 L729 551 M512 382 L659 608 M504 395 L626 627 M480 400 L567 653 M458 379 L522 666 M439 379 L461 675 M421 414 L405 675 M408 372 L350 668 M393 375 L304 657 M366 373 L228 624 M361 357 L194 603 M334 351 L131 551 M339 334 L111 529 M326 325 L79 487 M315 304 L42 418 M298 298 L30 384 M272 281 L15 322 M290 260 L10 269 M297 235 L15 189 M299 214 L30 127 M305 205 L41 97 M312 190 L63 52 M308 160 L99 -2 M338 152 L152 -59 M352 154 L175 -78 M369 145 L229 -113 M375 112 L281 -137 M402 139 L333 -153 M425 114 L416 -164 M445 122 L475 -162 M464 115 L529 -152 M483 117 L580 -136 M486 148 L623 -117 M516 128 L664 -93 M541 145 L727 -41 M542 163 L752 -13 M556 184 L794 47 M560 204 L819 99 M572 218 L836 148 M585 232 L845 191" class="thin"/><path class="paper" d="M92 78 H278 Q300 78 300 100 V420 H70 V100 Q70 78 92 78 Z"/><path d="M158 96 H212"/><path class="paper" d="M96 122 H214 Q224 122 224 132 V152 Q224 162 214 162 H112 L92 176 L96 152 Z"/><text x="110" y="149" font-size="20">Which door?</text><path class="wash" d="M162 182 H280 V268 H162 Z"/><path d="M172 182 H270 Q280 182 280 192 V258 L286 278 L262 268 H172 Q162 268 162 258 V192 Q162 182 172 182 Z"/><path class="paper" d="M184 220 C186 244 202 256 214 257 H230 C242 256 256 244 258 220 Z"/><path class="paper" d="M184 219 A37 9 0 1 1 258 219 A37 9 0 1 1 184 219 Z"/><path d="M242 188 L220 218 M252 192 L228 220"/><path class="paper" d="M96 294 H206 Q216 294 216 304 V326 Q216 336 206 336 H112 L92 350 L96 326 Z"/><text x="110" y="322" font-size="20">…noodles?</text><text class="sfx" x="318" y="138" font-size="54" transform="rotate(-5 318 138)">NOOO</text><g class="hero-arrow" transform="translate(362 176) rotate(3) scale(4.9)"><path class="real" d="M3 2 31 26 19 27 14 39Z" fill="#E87E24" stroke="#141312" stroke-width="1.7" stroke-linejoin="round"/><g fill="none" stroke="#141312" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><circle class="real" cx="12" cy="18.6" r="2.5" fill="#F6F3EC"/><circle class="real" cx="18.4" cy="20.8" r="2.3" fill="#F6F3EC"/><circle class="real" cx="12" cy="18.8" r=".5" fill="#141312"/><circle class="real" cx="18.4" cy="21" r=".5" fill="#141312"/><path class="real" d="M12.6 26.2c-.4-2 .6-2.8 1.8-2.6s2 1.4 1.4 3.4c-.4 1.4-2.6 1.2-3.2-.8Z" fill="#141312"/></g></g><path d="M516 196 q12 18 0 24 q-12 -6 0 -24 Z M530 246 q10 15 0 20 q-10 -5 0 -20 Z"/></g><path class="frame" d="M8 8 H552 V392 H34 Z"/></svg>
+          <p class="cap">Oh no.</p>
+        </li>
+      </ol>
+      <div class="after" id="after">
+        <div class="after-shelf" id="after-shelf" role="group" aria-label="Pick a clip to paste"></div>
+        <div class="after-text">
+          <h3>Now with Pastability.</h3>
+          <p>Both are still there. Quick, send the right one.</p>
+        </div>
+        <ul class="chat" id="chat" aria-live="polite" aria-label="Chat with the courier">
+          <li class="them">Which door?</li>
+          <li class="you old"><span class="mini"></span></li>
+          <li class="them">…noodles?</li>
+        </ul>
       </div>
     </section>
 
@@ -76,6 +113,7 @@
             <button type="button" class="panel" data-said="AirDrop would open and ask who gets it."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 15.5a5 5 0 1 1 7 0M5.7 18.3a9 9 0 1 1 12.6 0"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg><b>AirDrop</b><span>Send to a device nearby</span></button>
           </div>
         </div>
+        <svg class="sketch lift" viewBox="0 0 120 170" aria-hidden="true"><path d="M20 164 C-4 104 74 118 62 72 C54 40 26 62 46 80 C74 104 104 60 94 12"/><path d="M76 30 L95 8 L112 32"/></svg>
         <p class="said" id="drop-said" aria-live="polite">It works the other way too: drag any card out into a message, a folder or a form.</p>
       </div>
     </section>
@@ -88,58 +126,113 @@
       <div class="stacks" id="stacks"></div>
     </section>
 
-    <section class="block parts" id="parts" aria-labelledby="parts-title">
-      <div class="inner parts-grid">
-        <div class="parts-logo" id="parts-logo" aria-hidden="true">
-          <svg viewBox="150 130 700 740">
-            <g class="layer back"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#2473D8" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></g>
-            <g class="layer front"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#F6F3EC" stroke="#141312" stroke-width="28" stroke-linejoin="round"/><rect x="440" y="376" width="138" height="106" rx="24" fill="#2473D8" stroke="#141312" stroke-width="26"/></g>
-            <g class="layer fold"><path d="M 592 252 V 370 C 592 384 604 396 618 396 H 736 Z" fill="#E87E24" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></g>
-            <g class="layer dash"><rect x="334" y="688" width="80" height="36" rx="10" fill="#C9372C" stroke="#141312" stroke-width="18"/></g>
+    <!-- Every color in the app, on one canvas. play.js draws it and drops the pins. -->
+    <section class="wall" id="wall" aria-labelledby="wall-title">
+      <div class="inner wall-head">
+        <h2 id="wall-title">5,400 colors. Each one has a number.</h2>
+        <p class="body">Drop a pin and the number is on your clipboard. In the app you can pin any color on your screen, or mix your own.</p>
+      </div>
+      <div class="wall-board" id="wall-board">
+        <canvas id="wall-canvas" tabindex="0" role="application" aria-label="Wall of 5,400 colors. Arrow keys move, Return drops a pin and copies the number." data-cursor="pin it"></canvas>
+        <div class="wall-label" id="wall-label" aria-hidden="true"><i></i><b></b><span class="serial"></span><span class="hex"></span></div>
+        <p class="sr" id="wall-said" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- The logo: found in a mess of code, finished by a paper airplane. logo.js draws it as you scroll. -->
+    <section class="scene" id="parts" aria-labelledby="parts-title">
+      <div class="scene-screen" id="scene-screen">
+        <canvas class="code" id="code" aria-hidden="true"></canvas>
+        <div class="sky" id="sky" aria-hidden="true"><svg class="focus" id="focus" viewBox="-100 -100 200 200" preserveAspectRatio="xMidYMid slice"></svg><svg class="clouds" id="clouds"></svg></div>
+        <div class="rig" id="rig">
+          <div class="boom" id="boom" aria-hidden="true"></div>
+          <svg class="side world" id="world" viewBox="150 130 700 740" aria-hidden="true"><defs><pattern id="grain-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="1.9" fill="#857478"/></pattern><radialGradient id="grain-fade"><stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".72" stop-color="#fff"/></radialGradient><mask id="grain-mask"><rect x="100" y="100" width="824" height="824" fill="url(#grain-fade)"/></mask></defs><rect x="100" y="100" width="824" height="824" rx="186" fill="#9C8B8E" stroke="#141312" stroke-width="28"/><rect id="grain" x="122" y="122" width="780" height="780" rx="164" fill="url(#grain-dots)" mask="url(#grain-mask)"/><rect x="122" y="122" width="780" height="780" rx="164" fill="none" stroke="#B6A5A8" stroke-width="10"/></svg>
+          <svg class="side air" id="behind" viewBox="150 130 700 740" aria-hidden="true"></svg>
+          <button class="flip" id="flip" type="button" aria-label="Flip the logo">
+            <span class="turn" id="turn" aria-hidden="true">
+              <span class="paper-side" id="paper-side">
+                <svg class="side" id="tile-back" viewBox="150 130 700 740"><rect x="100" y="100" width="824" height="824" rx="186" fill="#FFFDF8" stroke="#141312" stroke-width="28"/></svg>
+                <svg class="side slab" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312" stroke="#141312" stroke-width="12" stroke-linejoin="round"/></svg><svg class="side slab" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312" stroke="#141312" stroke-width="12" stroke-linejoin="round"/></svg><svg class="side slab" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312" stroke="#141312" stroke-width="12" stroke-linejoin="round"/></svg>
+                <svg class="side pencil sketch" id="pencil" viewBox="150 130 700 740"><path class="base" d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z"/><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z"/><path d="M440 400 Q440 376 464 376 H554 Q578 376 578 400 V458 Q578 482 554 482 H464 Q440 482 440 458 Z"/><path d="M592 252 V370 Q592 396 618 396 H736"/><path d="M334 698 Q334 688 344 688 H404 Q414 688 414 698 V714 Q414 724 404 724 H344 Q334 724 334 714 Z"/><path class="shade" d="M610 300 L650 380 M632 312 L668 384 M654 332 L690 388 M296 610 L340 660 M296 640 L330 678 M470 610 L430 670 M640 560 L700 500 M610 578 L716 470"/></svg>
+              </span>
+              <span class="color" id="color">
+                <svg class="sheet3d tile" viewBox="150 130 700 740"><rect x="100" y="100" width="824" height="824" rx="186" fill="#9C8B8E" stroke="#141312" stroke-width="28"/><rect x="122" y="122" width="780" height="780" rx="164" fill="none" stroke="#B6A5A8" stroke-width="10"/></svg>
+                <svg class="sheet3d shadow" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312"/></svg>
+                <svg class="sheet3d back" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#2473D8" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></svg>
+                <svg class="sheet3d rim" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></svg><svg class="sheet3d rim" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></svg><svg class="sheet3d rim" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></svg><svg class="sheet3d rim" viewBox="150 130 700 740"><path d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#141312" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></svg>
+                <svg class="sheet3d front" viewBox="150 130 700 740"><path id="letter" d="M 314 252 H 592 L 736 396 V 512 C 736 558 698 596 652 596 H 474 V 756 C 474 778 456 796 434 796 H 314 C 292 796 274 778 274 756 V 292 C 274 270 292 252 314 252 Z" fill="#F6F3EC" fill-rule="evenodd" stroke="#141312" stroke-width="28" stroke-linejoin="round"/><rect id="pane" x="440" y="376" width="138" height="106" rx="24" fill="#2473D8" stroke="#141312" stroke-width="26"/></svg>
+                <svg class="sheet3d fold" viewBox="150 130 700 740"><path d="M 592 252 V 370 C 592 384 604 396 618 396 H 736 Z" fill="#E87E24" stroke="#141312" stroke-width="28" stroke-linejoin="round"/></svg>
+                <svg class="sheet3d dash" viewBox="150 130 700 740"><rect x="334" y="688" width="80" height="36" rx="10" fill="#C9372C" stroke="#141312" stroke-width="18"/></svg>
+              </span>
+            </span>
+          </button>
+          <svg class="side air" id="above" viewBox="150 130 700 740" aria-hidden="true"></svg>
+          <svg class="side air sketch" id="leads" viewBox="150 130 700 740" aria-hidden="true">
+            <g data-job="back"><path d="M-20 300 C60 240 130 262 182 330"/><path d="M186 282 L188 338 L136 322"/></g>
+            <g data-job="dash"><path d="M-20 806 C80 868 214 850 306 742"/><path d="M272 744 L314 726 L316 772"/></g>
+            <g data-job="fold"><path d="M1032 258 C930 196 800 218 728 298"/><path d="M734 246 L720 306 L782 306"/></g>
+            <g data-job="shadow"><path d="M1032 744 C930 790 800 748 720 640"/><path d="M714 700 L712 630 L776 656"/></g>
           </svg>
+          <span class="shout fwip" id="fwip" aria-hidden="true">FWIP!</span>
+          <span class="shout pop" aria-hidden="true">POP!</span>
         </div>
-        <div>
-          <h2 id="parts-title">Every part of the logo has a job.</h2>
-          <ul class="jobs">
-            <li data-part="front"><i style="--c:#F6F3EC"></i><p><b>White paper</b> is the clip that pastes next.</p></li>
-            <li data-part="back"><i style="--c:#2473D8"></i><p><b>The blue sheet</b> slides out from behind a card you pick up.</p></li>
-            <li data-part="fold"><i class="tri" style="--c:#E87E24"></i><p><b>The orange fold</b> means it’s pinned, so it stays on the left.</p></li>
-            <li data-part="dash"><i class="bar-shape" style="--c:#C9372C"></i><p><b>The red dash</b> marks what’s on your clipboard now.</p></li>
-          </ul>
-        </div>
+        <div class="find" id="find" aria-hidden="true"><span id="find-icon"></span><b id="find-word">p</b><span id="find-count">0 found</span></div>
+        <p class="tale">Somewhere in this mess is the thing you copied.</p>
+        <p class="tale">There. And there. And there.</p>
+        <h2 class="line two" id="parts-title">Every part has a job.</h2>
+        <p class="line three">Then it all clicks.</p>
+        <ul class="jobs" id="jobs">
+          <li data-job="back"><b>Blue sheet</b> slides out from behind a card you pick up.</li>
+          <li data-job="shadow"><b>White paper</b> is the clip that pastes next.</li>
+          <li data-job="dash"><b>Red dash</b> marks what’s on your clipboard now.</li>
+          <li data-job="fold"><b>Orange fold</b> means it’s pinned, so it stays on the left.</li>
+        </ul>
+        <p class="again-note" aria-hidden="true"><svg class="sketch" viewBox="0 0 110 60" width="110" height="60"><path d="M104 50 C70 58 34 46 12 14"/><path d="M8 38 L9 8 L38 18"/></svg><span><span class="mouse">Click</span><span class="touch">Tap</span> it. It likes that.</span></p>
+      </div>
+    </section>
+
+    <section class="block yours" id="yours" aria-labelledby="yours-title">
+      <div class="inner">
+        <h2 id="yours-title">What will you use it for?</h2>
+        <p class="body">The app asks five questions like this one, then arranges itself around your answers. Pick something.</p>
+        <div class="answers" id="answers" role="group" aria-labelledby="yours-title"></div>
+      </div>
+      <div class="yours-shelf" id="yours-shelf" aria-hidden="true">
+        <div class="yours-strip" id="yours-strip"></div>
+        <div class="stage" id="yours-stage"></div>
+      </div>
+      <div class="inner dress">
+        <p class="body">Or dress it yourself. Nearly everything has a slider.</p>
+        <div class="looks" id="looks" role="group" aria-label="Looks"></div>
+        <label>Corners <input type="range" id="corners" min="0" max="24" value="14"></label>
+        <label>Side cards <input type="range" id="sides" min="40" max="95" value="56"></label>
       </div>
     </section>
 
     <section class="block keys" id="keys" aria-labelledby="keys-title">
-      <div class="inner keys-grid">
-        <div>
+      <div class="inner">
+        <div class="keys-head">
           <h2 id="keys-title">Or never open it.</h2>
-          <p class="body">Your nine newest clips each have a key. Press it anywhere and the clip lands where your cursor is.</p>
-          <div class="nine" aria-label="Control, Command and a number from 1 to 9"><kbd>⌃</kbd><kbd>⌘</kbd><kbd class="roll" id="roll">1</kbd></div>
+          <p class="body"><span class="mouse">Press a few keys. The app draws the keyboard you really have, and you set shortcuts by pressing them on it.</span><span class="touch">Tap a shortcut. The app draws the keyboard you really have, and you set shortcuts by pressing them on it.</span></p>
         </div>
-        <dl class="list">
-          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>V</kbd></dt><dd>Open the shelf</dd></div>
-          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>T</kbd></dt><dd>Copy text from anything on screen</dd></div>
-          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>B</kbd></dt><dd>Paste the next clip in a queue</dd></div>
-          <div><dt><kbd>⌃</kbd><kbd>⌘</kbd><kbd>G</kbd></dt><dd>Open the full window</dd></div>
-          <div class="private"><dt>Private</dt><dd>There is no account and no network code. Keys and tokens stay covered until you ask, and password managers are ignored.</dd></div>
-        </dl>
+        <div class="board" id="board"></div>
+        <div class="acts" id="acts" role="group" aria-label="Shortcuts"></div>
+        <p class="private"><b>Private.</b> There is no account and no network code. Keys and tokens stay covered until you ask, and password managers are ignored.</p>
       </div>
     </section>
 
     <section class="block get" id="get" aria-labelledby="get-title">
       <div class="inner get-grid">
         <div>
-          <h2 id="get-title">Put it in your notch.</h2>
-          <p class="body">For Macs with Apple silicon and macOS 14 or later. No notch? It hangs from the top edge instead.</p>
-          <a class="button ink" href="https://github.com/Swight5/Pastability/releases/download/v5.1.0/Pastability-v5.1.0-macOS-arm64.zip">Download version 5.1</a>
-          <p class="note">A 1.8 MB zip from GitHub, where you can also <a href="https://github.com/Swight5/Pastability/releases">see what’s new</a>.</p>
+          <h2 id="get-title">Hang it up.</h2>
+          <div class="systems" id="systems" role="tablist" aria-label="Your system"></div>
+          <div class="system" id="system" role="tabpanel" aria-live="polite"></div>
         </div>
-        <ol class="steps">
-          <li><b>Unzip it</b> and move Pastability to Applications.</li>
-          <li><b>Open it.</b> If macOS stops you, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
-          <li><b>Allow Accessibility</b> when it asks, so it can paste for you.</li>
-        </ol>
+        <div>
+          <ol class="steps" id="steps"></ol>
+          <a class="button star" data-cursor="thank you!" href="https://github.com/Swight5/Pastability"><span id="star"></span>Star it on GitHub</a>
+          <p class="free"><svg class="sketch" viewBox="0 0 70 40" width="70" height="40" aria-hidden="true"><path d="M66 34 C44 38 22 32 10 10"/><path d="M4 26 L8 6 L26 14"/></svg>Free and open. A star helps people find it.</p>
+        </div>
       </div>
     </section>
   </main>
@@ -151,6 +244,10 @@
     <a href="https://github.com/Swight5/Pastability/issues">Report a problem</a>
   </footer>
 
+  <script src="/doodles.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/motion.js" defer></script>
+  <script src="/logo.js" defer></script>
+  <script src="/play.js" defer></script>
 </body>
 </html>

@@ -3,11 +3,22 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-BIN_PATH="$PROJECT_DIR/.build/release/Pastability"
 APP_BUNDLE="${INSTALL_DIR:-/Applications}/Pastability.app"
 
 # Always build, so an older binary is never packaged by mistake.
-(cd "$PROJECT_DIR" && swift build -c release --product Pastability)
+# UNIVERSAL=1 also builds for Intel Macs and joins the two, which is what a release needs.
+ARCHS=("$(uname -m)")
+if [[ -n "${UNIVERSAL:-}" ]]; then ARCHS=(arm64 x86_64); fi
+BINARIES=()
+JOBS=()
+for ARCH in "${ARCHS[@]}"; do
+  # A folder each, so the two can build side by side without replacing one another.
+  TARGET=(-c release --triple "$ARCH-apple-macosx14.0" --scratch-path "$PROJECT_DIR/.build/release-$ARCH")
+  (cd "$PROJECT_DIR" && swift build "${TARGET[@]}" --product Pastability) &
+  JOBS+=($!)
+  BINARIES+=("$(cd "$PROJECT_DIR" && swift build "${TARGET[@]}" --show-bin-path)/Pastability")
+done
+for JOB in "${JOBS[@]}"; do wait "$JOB"; done
 
 # Quit the running app before replacing it. Building into another folder leaves it alone.
 if [[ -z "${INSTALL_DIR:-}" ]]; then
@@ -18,7 +29,7 @@ fi
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
-cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/Pastability"
+lipo -create "${BINARIES[@]}" -output "$APP_BUNDLE/Contents/MacOS/Pastability"
 chmod +x "$APP_BUNDLE/Contents/MacOS/Pastability"
 
 cp "$PROJECT_DIR/logo-kit/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
@@ -51,13 +62,13 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>5.1.0</string>
+    <string>6.0.0</string>
     <key>CFBundleSupportedPlatforms</key>
     <array>
         <string>MacOSX</string>
     </array>
     <key>CFBundleVersion</key>
-    <string>8</string>
+    <string>9</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>

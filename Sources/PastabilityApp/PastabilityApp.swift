@@ -27,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var preferencesWindow: NSWindow?
     private var settingsTabs: SettingsTabController?
     private var welcomeWindow: NSWindow?
-    private var registeredQuickPaste: Bool?
+    private var registered: (shortcuts: ShortcutMap, quickPaste: Bool)?
+    private var areShortcutsPaused = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller.applyDockVisibility()
@@ -44,6 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onHideFullGallery = { [weak gallery] in gallery?.hide() }
         controller.onOpenPreferences = { [weak self] in self?.openPreferences() }
         controller.onSettingsChanged = { [weak self] in self?.applySettings() }
+        controller.onOpenQuiz = { [weak self] in self?.openWelcome() }
+        controller.onPauseShortcuts = { [weak self] isPaused in
+            self?.areShortcutsPaused = isPaused
+            self?.applyShortcuts()
+        }
         DragExports.clear()
 
         NSApp.mainMenu = makeMainMenu()
@@ -51,19 +57,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         island.start()
         controller.startMonitoring()
 
-        let hk = GlobalHotkeyManager { [weak self] action in
+        let hk = GlobalHotkeyManager { [weak self] press in
             guard let self else { return }
-            switch action {
-            case .toggleHistory, .toggleNotch:
-                self.toggleIsland()
-            case .toggleStudio:
-                self.fullGallery?.toggle()
-            case .captureOCR:
-                self.controller.triggerInteractiveScreenOCR()
-            case .pasteNextQueued:
-                self.controller.pasteNextFromQueue()
-            case .quickPaste(let number):
-                self.controller.quickPaste(number)
+            switch press.action {
+            case .shelf, .shelfToo: self.toggleIsland()
+            case .studio: self.fullGallery?.toggle()
+            case .screenText: self.controller.triggerInteractiveScreenOCR()
+            case .pickColor: self.controller.pickColorFromScreen()
+            case .pasteNext: self.controller.pasteNextFromQueue()
+            case .quickPaste: self.controller.quickPaste(press.number)
             }
         }
         #if DEBUG
@@ -77,7 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.hotkeys = hk
         applySettings()
 
-        if !controller.settings.hasSeenWelcome {
+        // Once after an update, the quiz is offered to people who already use Pastability.
+        if !controller.settings.hasSeenWelcome || (!controller.settings.hasSeenQuiz && !wasOpenedAtLogin) {
             openWelcome()
         } else if !wasOpenedAtLogin {
             island.expand(activateForTyping: true)
@@ -93,10 +96,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applySettings() {
         shelf?.refresh()
-        if registeredQuickPaste != controller.settings.quickPasteEnabled {
-            registeredQuickPaste = controller.settings.quickPasteEnabled
-            hotkeys?.registerDefaults(quickPaste: controller.settings.quickPasteEnabled)
+        applyShortcuts()
+    }
+
+    private func applyShortcuts() {
+        guard let hotkeys else { return }
+        if areShortcutsPaused {
+            registered = nil
+            return hotkeys.unregisterAll()
         }
+        let settings = controller.settings
+        if let registered, registered.shortcuts == settings.shortcuts, registered.quickPaste == settings.quickPasteEnabled { return }
+        registered = (settings.shortcuts, settings.quickPasteEnabled)
+        hotkeys.register(settings.shortcuts, quickPaste: settings.quickPasteEnabled)
+        NSApp.mainMenu = makeMainMenu()
     }
 
     /// With the shelf turned off, its shortcut opens the studio instead.
@@ -164,7 +177,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openWelcome() {
-        let view = WelcomeView(controller: controller) { [weak self] in self?.welcomeWindow?.close() }
+        if let welcomeWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            return welcomeWindow.makeKeyAndOrderFront(nil)
+        }
+        let quiz = QuizModel(controller: controller, isFirstRun: !controller.settings.hasSeenWelcome)
+        let view = WelcomeView(controller: controller, quiz: quiz) { [weak self] in self?.welcomeWindow?.close() }
         let hosting = NSHostingController(rootView: view)
         hosting.safeAreaRegions = []  // The view draws under the title bar, so don't add room for it.
         let win = NSWindow(contentViewController: hosting)
@@ -172,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         win.styleMask = [.titled, .closable, .fullSizeContentView]
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
-        win.isMovableByWindowBackground = true
+        win.isMovableByWindowBackground = false  // Dragging moves the cards in the quiz.
         win.isReleasedWhenClosed = false
         win.delegate = self
         win.center()
@@ -204,6 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("About Pastability", #selector(menuAbout), target: self),
             .separator(),
             item("Settings…", #selector(menuOpenPrefs), ",", target: self),
+            item("Make It Mine…", #selector(menuOpenQuiz), target: self),
             .separator(),
             item("Hide Pastability", #selector(NSApplication.hide(_:)), "h"),
             item("Quit Pastability", #selector(menuQuit), "q", target: self)
@@ -218,16 +237,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Select All", #selector(NSText.selectAll(_:)), "a")
         ]))
         menu.addItem(submenu("Clips", [
-            item("Open Shelf", #selector(menuToggleIsland), "v", [.control, .command], target: self),
-            item("Open Studio", #selector(menuOpenFullGallery), "g", [.control, .command], target: self),
-            item("Copy Text from Screen", #selector(menuTriggerOCR), "t", [.control, .command], target: self),
-            item("Paste Next in Queue", #selector(menuPasteNextQueue), "b", [.control, .command], target: self)
+            keyed("Open Shelf", #selector(menuToggleIsland), .shelf),
+            keyed("Open Studio", #selector(menuOpenFullGallery), .studio),
+            keyed("Copy Text from Screen", #selector(menuTriggerOCR), .screenText),
+            keyed("Pick a Color from Screen", #selector(menuPickColor), .pickColor),
+            keyed("Paste Next in Queue", #selector(menuPasteNextQueue), .pasteNext)
         ]))
         menu.addItem(submenu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Close", #selector(NSWindow.performClose(_:)), "w")
         ]))
         return menu
+    }
+
+    /// A menu item that shows the keys chosen in Settings.
+    private func keyed(_ title: String, _ selector: Selector, _ action: ShortcutAction) -> NSMenuItem {
+        let keys = KeyNames.menuKey(controller.settings.shortcuts[action])
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: keys.key)
+        item.keyEquivalentModifierMask = keys.modifiers
+        item.target = self
+        return item
+    }
+
+    @objc private func menuOpenQuiz() { openWelcome() }
+
+    @objc private func menuPickColor() {
+        controller.pickColorFromScreen()
     }
 
     @objc private func menuAbout() {
@@ -239,7 +274,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard notification.object as? NSWindow === welcomeWindow else { return }
-        controller.updateSettings { $0.hasSeenWelcome = true }
+        controller.updateSettings {
+            $0.hasSeenWelcome = true
+            $0.hasSeenQuiz = true
+        }
         welcomeWindow = nil
     }
 }
@@ -248,28 +286,13 @@ extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let openIsland = NSMenuItem(title: "Open Shelf", action: #selector(menuToggleIsland), keyEquivalent: "v")
-        openIsland.keyEquivalentModifierMask = [.control, .command]
-        openIsland.target = self
-        menu.addItem(openIsland)
-
-        let openFull = NSMenuItem(title: "Open Studio", action: #selector(menuOpenFullGallery), keyEquivalent: "g")
-        openFull.keyEquivalentModifierMask = [.control, .command]
-        openFull.target = self
-        menu.addItem(openFull)
-
-        let ocrItem = NSMenuItem(title: "Copy Text from Screen", action: #selector(menuTriggerOCR), keyEquivalent: "t")
-        ocrItem.keyEquivalentModifierMask = [.control, .command]
-        ocrItem.target = self
-        menu.addItem(ocrItem)
-
-        let queueTitle = controller.pasteQueue.isEmpty
-            ? "Paste Next in Queue"
-            : "Paste Next in Queue (\(controller.pasteQueue.count) left)"
-        let queueItem = NSMenuItem(title: queueTitle, action: #selector(menuPasteNextQueue), keyEquivalent: "b")
-        queueItem.keyEquivalentModifierMask = [.control, .command]
-        queueItem.isEnabled = !controller.pasteQueue.isEmpty
-        queueItem.target = self
+        menu.addItem(keyed("Open Shelf", #selector(menuToggleIsland), .shelf))
+        menu.addItem(keyed("Open Studio", #selector(menuOpenFullGallery), .studio))
+        menu.addItem(keyed("Copy Text from Screen", #selector(menuTriggerOCR), .screenText))
+        menu.addItem(keyed("Pick a Color from Screen", #selector(menuPickColor), .pickColor))
+        let left = controller.pasteQueue.count
+        let queueItem = keyed(left == 0 ? "Paste Next in Queue" : "Paste Next in Queue (\(left) left)", #selector(menuPasteNextQueue), .pasteNext)
+        queueItem.isEnabled = left > 0
         menu.addItem(queueItem)
 
         menu.addItem(.separator())
@@ -283,7 +306,9 @@ extension AppDelegate: NSMenuDelegate {
             let label = title.count > 44 ? title.prefix(44).trimmingCharacters(in: .whitespaces) + "…" : title
             let clipMenu = NSMenuItem(title: label, action: #selector(menuPasteRecent(_:)), keyEquivalent: "")
             clipMenu.representedObject = clip.id
-            clipMenu.image = NSImage(systemSymbolName: clip.isPinned ? "pin.fill" : clip.kind.symbolName, accessibilityDescription: nil)
+            clipMenu.image = controller.settings.look.icons == .stickers
+                ? (clip.isPinned ? Doodle.pin : clip.kind.doodle).image(size: 18)
+                : NSImage(systemSymbolName: clip.isPinned ? "pin.fill" : clip.kind.symbolName, accessibilityDescription: nil)
             clipMenu.target = self
             menu.addItem(clipMenu)
         }

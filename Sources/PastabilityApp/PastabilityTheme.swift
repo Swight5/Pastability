@@ -2,33 +2,6 @@ import AppKit
 import PastabilityCore
 import SwiftUI
 
-enum Motion {
-    /// Hover, press and small state changes.
-    static let snap = Animation.spring(response: 0.22, dampingFraction: 0.82)
-    /// Panels, selection and layout.
-    static let glide = Animation.spring(response: 0.34, dampingFraction: 0.86)
-    /// The folded corner. Slightly loose, like paper.
-    static let peel = Animation.spring(response: 0.32, dampingFraction: 0.58)
-    /// The notch stretching into the shelf, with a touch of give at the end.
-    static let unfold = Animation.spring(response: 0.42, dampingFraction: 0.78)
-    /// Cards dealt from the middle out to the sides.
-    static let deal = Animation.spring(response: 0.5, dampingFraction: 0.76)
-    /// And back. Quicker, and it settles without a bounce.
-    static let fold = Animation.spring(response: 0.32, dampingFraction: 0.95)
-}
-
-// MARK: - Color
-
-enum Brand {
-    static let ink = Color(hex: 0x141312)
-    static let paper = Color(hex: 0xF6F3EC)
-    static let orange = Color(hex: 0xE87E24)
-    static let orangeDeep = Color(hex: 0x994C0C)
-    static let orangeLit = Color(hex: 0xF08D36)
-    static let cobalt = Color(hex: 0x2473D8)
-    static let crimson = Color(hex: 0xC9372C)
-}
-
 extension Color {
     nonisolated init(hex: UInt32) {
         self.init(
@@ -43,7 +16,7 @@ extension Color {
     }
 
     static func workspace(_ hex: String) -> Color {
-        ClipClassifier.parseColor(hex).map { Color($0) } ?? Brand.cobalt
+        ClipClassifier.parseColor(hex).map { Color($0) } ?? Color(hex: 0x2473D8)
     }
 }
 
@@ -81,22 +54,6 @@ nonisolated struct SlipTone: Sendable, Equatable {
         success: Color(hex: 0x5FD49B)
     )
 
-    static let paper = SlipTone(
-        isPaper: true,
-        surface: Color(hex: 0xF6F3EC),
-        surfaceHover: Color(hex: 0xF6F3EC),
-        well: Color(hex: 0xE9E4D9),
-        fill: Color(hex: 0x141312).opacity(0.07),
-        fillHover: Color(hex: 0x141312).opacity(0.14),
-        hairline: Color(hex: 0x141312).opacity(0.13),
-        text: Color(hex: 0x141312),
-        secondary: Color(hex: 0x5A544D),
-        tertiary: Color(hex: 0x6E675F),
-        link: Color(hex: 0x1B5CB0),
-        danger: Color(hex: 0xB02E24),
-        success: Color(hex: 0x18704A)
-    )
-
     func syntax(_ kind: SyntaxTokenKind) -> Color {
         switch kind {
         case .plain: text
@@ -120,13 +77,13 @@ nonisolated struct SlipTone: Sendable, Equatable {
     }
 
     /// Marks search terms the way a highlighter pen would.
-    func marked(_ source: String, terms: [String]) -> AttributedString {
+    @MainActor func marked(_ source: String, terms: [String]) -> AttributedString {
         var result = AttributedString(source)
         for term in terms where term.count >= 2 {
             var start = source.startIndex
             while let range = source.range(of: term, options: .caseInsensitive, range: start..<source.endIndex) {
                 if let marked = Range(range, in: result) {
-                    result[marked].backgroundColor = Color(hex: 0xE87E24).opacity(isPaper ? 0.38 : 0.34)
+                    result[marked].backgroundColor = Brand.orange.opacity(isPaper ? 0.4 : 0.36)
                 }
                 start = range.upperBound
             }

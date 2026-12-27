@@ -47,11 +47,13 @@ enum Surface {
 }
 
 enum SettingsTab: Int, CaseIterable {
-    case general, capture, privacy, plan, about
+    case general, look, keyboard, capture, privacy, plan, about
 
     var title: String {
         switch self {
         case .general: "General"
+        case .look: "Look"
+        case .keyboard: "Keyboard"
         case .capture: "Capture"
         case .privacy: "Privacy"
         case .plan: "Plan"
@@ -62,6 +64,8 @@ enum SettingsTab: Int, CaseIterable {
     var symbolName: String {
         switch self {
         case .general: "gearshape"
+        case .look: "paintpalette"
+        case .keyboard: "keyboard"
         case .capture: "text.viewfinder"
         case .privacy: "hand.raised"
         case .plan: "checkmark.seal"
@@ -80,6 +84,7 @@ struct UndoSnapshot {
     let label: String
     var restoredItems: [ClipItem] = []
     var restoredSnippet: SnippetItem?
+    var restoredPin: (pin: ColorPin, index: Int)?
 }
 
 struct TimelineSection: Identifiable {
@@ -100,9 +105,13 @@ final class PastabilityController {
     var items: [ClipItem] = []
     var snippets: [SnippetItem] = []
     var workspaces: [WorkspaceItem] = []
+    /// Colors you pinned or mixed.
+    var colors = ColorCollection()
     var settings: PastabilitySettings
     var isPaused: Bool = false
     var isCapturingOCR: Bool = false
+    @ObservationIgnored var isPickingColor = false
+    let wall = ColorWallModel()
 
     // Active Workspace & Search / Gallery controls
     var activeWorkspaceID: UUID? = nil
@@ -146,6 +155,7 @@ final class PastabilityController {
     var showingNewWorkspaceComposer: Bool = false
     var newWorkspaceName: String = ""
     var newWorkspaceColorHex: String = "#2473D8"
+    var newWorkspaceSticker: Doodle = .folder
     var showingQuickNoteComposer: Bool = false
     var quickNoteTitle: String = ""
     var quickNoteBody: String = ""
@@ -190,7 +200,7 @@ final class PastabilityController {
     var editBodyDraft: String = ""
     var newTagDraft: String = ""
 
-    private let pasteboard: NSPasteboard
+    let pasteboard: NSPasteboard
     private var lastChangeCount: Int
     private var pollTimer: Timer?
     private var screenshotWatcher: ScreenshotWatcher?
@@ -206,6 +216,10 @@ final class PastabilityController {
     var onHideFullGallery: (() -> Void)?
     var onOpenPreferences: (() -> Void)?
     var onSettingsChanged: (() -> Void)?
+    /// True while new keys are being chosen, so the old ones don't fire.
+    var onPauseShortcuts: ((Bool) -> Void)?
+    var onOpenQuiz: (() -> Void)?
+    @ObservationIgnored var lookSave: Task<Void, Never>?
 
     private static let concealedTypes: Set<String> = [
         "org.nspasteboard.TransientType",
@@ -222,6 +236,7 @@ final class PastabilityController {
         self.items = store.loadClips()
         self.snippets = store.loadSnippets()
         self.workspaces = store.loadWorkspaces()
+        self.colors = store.loadColors()
         if let saved = store.loadLicenseRecord() {
             self.licenseRecord = saved
         } else {
@@ -229,6 +244,7 @@ final class PastabilityController {
             try? store.saveLicenseRecord(licenseRecord)
         }
         self.plan = PlanStatus.evaluate(record: licenseRecord)
+        Theme.shared.wear(settings.look)
         if self.items.isEmpty {
             seedWelcomeClips()
         }
@@ -433,14 +449,31 @@ final class PastabilityController {
 
     // MARK: - Workspaces & Scratchpad Quick Notes
 
-    func createWorkspace(name: String, accentHex: String) {
+    func createWorkspace(name: String, accentHex: String, sticker: String? = nil) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, require(.workspaces) else { return }
-        let ws = WorkspaceItem(name: trimmed, accentHex: accentHex, symbolName: "folder.fill")
+        let ws = WorkspaceItem(name: trimmed, accentHex: accentHex, symbolName: "folder.fill", sticker: sticker)
         workspaces.append(ws)
         activeWorkspaceID = ws.id
         persistWorkspaces()
         setCompleted("Added \(trimmed)", symbol: "folder.badge.plus")
+    }
+
+    func changeWorkspace(_ id: UUID, _ change: (inout WorkspaceItem) -> Void) {
+        guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        change(&workspaces[index])
+        persistWorkspaces()
+    }
+
+    /// Puts the galleries from the quiz in place. Galleries with clips in them always stay.
+    func useGalleries(for profile: Profile) {
+        workspaces = profile.galleries(replacing: workspaces, inUse: Set(items.compactMap(\.workspaceID)))
+        persistWorkspaces()
+    }
+
+    func replaceWorkspaces(_ list: [WorkspaceItem]) {
+        workspaces = list
+        persistWorkspaces()
     }
 
     func deleteWorkspace(_ ws: WorkspaceItem) {
@@ -685,9 +718,7 @@ final class PastabilityController {
     }
 
     func rememberFrontmostAppIfExternal() {
-        guard let front = NSWorkspace.shared.frontmostApplication,
-              front.bundleIdentifier != Bundle.main.bundleIdentifier
-        else { return }
+        guard let front = NSWorkspace.shared.frontmostApplication, front != .current else { return }
         previousActiveApp = front
     }
 
@@ -712,6 +743,8 @@ final class PastabilityController {
 
     func updateSettings(_ mutate: (inout PastabilitySettings) -> Void) {
         mutate(&settings)
+        settings.look = settings.look.tidied
+        Theme.shared.wear(settings.look)
         do {
             try store.saveSettings(settings)
         } catch {
@@ -984,6 +1017,28 @@ final class PastabilityController {
         setCompleted(label, symbol: "doc.on.doc.fill")
         toastHUD.show(message: label, symbol: "doc.on.doc")
     }
+
+    /// Copies one way of writing a color, and keeps it in the history like anything else you copy.
+    func copyColor(_ code: String, of color: ParsedColor, name: String) {
+        writeStringToPasteboard(code)
+        insertOrBump(ClipItem(kind: .color, title: code, textContent: code, sourceAppName: "Color wall", parsedColor: color))
+        clipboardItemID = newlyCapturedID
+        playSubtleFeedbackSound()
+        setCompleted("\(code) copied", symbol: "paintpalette.fill")
+        wall.noteCopy(code)
+    }
+
+    /// Return in the Colors gallery: the code of the picked color goes where you were typing.
+    func pastePickedColor() {
+        guard let picked = pickedColor else { return }
+        copyColor(picked.color.hexString, of: picked.color, name: picked.name)
+        onHideFullGallery?()
+        if !islandPinnedOpen { onCollapseIsland?() }
+        performAutoPasteIfPossible(toastFallback: "\(picked.color.hexString) copied. Press ⌘V to paste.")
+    }
+
+    /// The app you were in before Pastability came to the front.
+    var externalAppName: String? { previousActiveApp?.localizedName }
 
     func useSnippet(_ snippet: SnippetItem, copyOnly: Bool = false) {
         let currentPB = pasteboard.string(forType: .string) ?? ""
@@ -1327,7 +1382,7 @@ final class PastabilityController {
         offerUndo(UndoSnapshot(label: label, restoredItems: removed))
     }
 
-    private func offerUndo(_ snapshot: UndoSnapshot) {
+    func offerUndo(_ snapshot: UndoSnapshot) {
         undoDismissTask?.cancel()
         // The offer being replaced can no longer be undone, so its images can go.
         latestUndo?.restoredItems.forEach { store.deleteImage(named: $0.imageFileName) }
@@ -1354,6 +1409,13 @@ final class PastabilityController {
             setCompleted("Snippet restored", symbol: "arrow.uturn.backward.circle.fill")
             return
         }
+        if let deleted = snap.restoredPin {
+            colors.restore(deleted.pin, at: deleted.index)
+            persistColors()
+            wall.selectedPin = deleted.pin.id
+            setCompleted("\(deleted.pin.serial) restored", symbol: "arrow.uturn.backward.circle.fill")
+            return
+        }
         let existingIDs = Set(items.map(\.id))
         let toRestore = snap.restoredItems.filter { !existingIDs.contains($0.id) }
         items.append(contentsOf: toRestore)
@@ -1366,7 +1428,7 @@ final class PastabilityController {
     func runBackupNow() {
         setProcessing("Writing backup…", symbol: "externaldrive.badge.plus")
         do {
-            let url = try store.writeBackup(items: items)
+            let url = try store.writeBackup(items: items, colors: colors)
             updateSettings { $0.lastBackupDate = Date() }
             setCompleted("Backed up", symbol: "externaldrive.badge.checkmark")
             toastHUD.show(message: "Backup saved: \(url.lastPathComponent)", symbol: "externaldrive.badge.checkmark")
@@ -1383,10 +1445,10 @@ final class PastabilityController {
            Date().timeIntervalSince(last) < 86_400 {
             return
         }
-        let snapshot = items
+        let snapshot = items, pins = colors
         let storeRef = store
         Task {
-            let ok = await writeBackupInBackground(store: storeRef, items: snapshot)
+            let ok = await writeBackupInBackground(store: storeRef, items: snapshot, colors: pins)
             if ok {
                 self.settings.lastBackupDate = Date()
                 try? self.store.saveSettings(self.settings)
@@ -1395,24 +1457,28 @@ final class PastabilityController {
     }
 
     @concurrent
-    private nonisolated func writeBackupInBackground(store: LocalVaultStore, items: [ClipItem]) async -> Bool {
-        (try? store.writeBackup(items: items)) != nil
+    private nonisolated func writeBackupInBackground(store: LocalVaultStore, items: [ClipItem], colors: ColorCollection) async -> Bool {
+        (try? store.writeBackup(items: items, colors: colors)) != nil
     }
 
     func restoreFromBackup() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.directoryURL = store.backupDirectory
-        panel.message = "Choose a Pastability backup. Clips you already have are left alone."
+        panel.message = "Choose a Pastability backup. Clips and colors you already have are left alone."
         panel.prompt = "Restore"
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let restored = store.clipsToRestore(from: try store.readBackup(at: url), existing: items)
+            let backup = try store.readBackup(at: url)
+            let restored = store.clipsToRestore(from: backup, existing: items)
             items.append(contentsOf: restored)
             sortAndPersist()
+            let pins = backup.colors.map { colors.merge($0) } ?? 0
+            if pins > 0 { persistColors() }
+            let parts = [restored.isEmpty ? nil : "\(restored.count) clips", pins == 0 ? nil : "\(pins) colors"].compactMap { $0 }
             toastHUD.show(
-                message: restored.isEmpty ? "Nothing to restore. You already have these clips." : "Restored \(restored.count) clips",
+                message: parts.isEmpty ? "Nothing to restore. You already have everything in it." : "Restored " + parts.joined(separator: " and "),
                 symbol: "clock.arrow.circlepath"
             )
         } catch {
@@ -1475,6 +1541,11 @@ final class PastabilityController {
     private func persistSnippets() {
         do { try store.saveSnippets(snippets) }
         catch { Self.logger.error("Failed persisting snippets: \(error.localizedDescription, privacy: .public)") }
+    }
+
+    func persistColors() {
+        do { try store.saveColors(colors) }
+        catch { Self.logger.error("Failed persisting colors: \(error.localizedDescription, privacy: .public)") }
     }
 
     private func persistWorkspaces() {

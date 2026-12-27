@@ -8,6 +8,7 @@ final class ShelfPanelWindow: NSPanel {
     override var canBecomeMain: Bool { false }
     /// macOS would otherwise push the window below the menu bar.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    override func keyDown(with event: NSEvent) { super.keyDown(with: event.withoutShiftOnReturn) }
 }
 
 /// Catches drops that miss the three panels, such as in the gap between them, and keeps what was dropped.
@@ -201,6 +202,8 @@ final class NotchShelfController {
         controller.showingNewSnippetComposer = false
         controller.showingNewWorkspaceComposer = false
         controller.showingQuickNoteComposer = false
+        if controller.wall.draftSurface == .island { controller.wall.draft = nil }
+        controller.wall.isHoldingPin = false
         controller.incomingDrag = nil
         controller.shelfTypingRequest = nil
         controller.shelfShowsGalleries = false
@@ -213,7 +216,7 @@ final class NotchShelfController {
         if hadKeyboard { controller.returnFocus() }
         Task { @MainActor in
             // Once the closing animation is over, step back behind the other notch app.
-            try? await Task.sleep(for: .milliseconds(420))
+            try? await Task.sleep(for: .milliseconds(Int(420 / Theme.shared.look.speed)))
             guard !controller.islandIsExpanded else { return }
             panel.level = level(isOpen: false)
             if panel.isKeyWindow {
@@ -280,7 +283,7 @@ final class NotchShelfController {
             }
             // A short rest, so passing through on the way to a menu doesn't open it.
             if let since = pointerRestingSince {
-                if Date().timeIntervalSince(since) >= 0.12 { expand() }
+                if Date().timeIntervalSince(since) >= Theme.shared.look.openDelay { expand() }
             } else {
                 pointerRestingSince = Date()
             }
@@ -296,7 +299,7 @@ final class NotchShelfController {
         if let deadline = collapseDeadline {
             if Date() >= deadline { collapse() }
         } else {
-            collapseDeadline = Date().addingTimeInterval(0.35)
+            collapseDeadline = Date().addingTimeInterval(Theme.shared.look.closeDelay)
         }
     }
 
@@ -426,7 +429,7 @@ final class NotchShelfController {
 
     static func layout(screenWidth: CGFloat, screenHeight: CGFloat, notch: ClosedRange<CGFloat>?, barHeight: CGFloat, isBeside: Bool) -> ShelfLayout {
         let margin: CGFloat = 40
-        let width = min(700, screenWidth - 2 * margin)
+        let width = min(Theme.shared.look.shelfWidth, screenWidth - 2 * margin)
         let center = notch.map { ($0.lowerBound + $0.upperBound) / 2 } ?? screenWidth / 2
         let windowWidth = width + 2 * margin
         let windowX = center - windowWidth / 2

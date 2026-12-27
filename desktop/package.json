@@ -1,0 +1,25 @@
+{
+  "name": "pastability",
+  "productName": "Pastability",
+  "version": "6.0.0",
+  "description": "Everything you copy, kept on your computer.",
+  "homepage": "https://pastability-app.vercel.app",
+  "repository": "github:Swight5/Pastability",
+  "license": "MIT",
+  "author": "Swight5",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js && electron test/app.js",
+    "build": "node build.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "koffi": "3.5.1"
+  }
+}

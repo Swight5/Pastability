@@ -171,24 +171,28 @@ public struct WorkspaceItem: Identifiable, Codable, Sendable, Equatable, Hashabl
     public var name: String
     public var accentHex: String
     public var symbolName: String
+    /// The sticker on this gallery, by name. Older files don't have one.
+    public var sticker: String?
 
     public init(
         id: UUID = UUID(),
         name: String,
         accentHex: String = "#2473D8",
-        symbolName: String = "tray.full.fill"
+        symbolName: String = "tray.full.fill",
+        sticker: String? = nil
     ) {
         self.id = id
         self.name = name
         self.accentHex = accentHex
         self.symbolName = symbolName
+        self.sticker = sticker
     }
 
     public static let starterWorkspaces: [WorkspaceItem] = [
-        WorkspaceItem(name: "Work", accentHex: "#2473D8", symbolName: "briefcase.fill"),
-        WorkspaceItem(name: "Dev", accentHex: "#E87E24", symbolName: "terminal.fill"),
-        WorkspaceItem(name: "Design", accentHex: "#C9372C", symbolName: "paintpalette.fill"),
-        WorkspaceItem(name: "Drops", accentHex: "#2EC47A", symbolName: "tray.and.arrow.down.fill")
+        WorkspaceItem(name: "Work", accentHex: "#2473D8", symbolName: "briefcase.fill", sticker: "briefcase"),
+        WorkspaceItem(name: "Dev", accentHex: "#E87E24", symbolName: "terminal.fill", sticker: "robot"),
+        WorkspaceItem(name: "Design", accentHex: "#C9372C", symbolName: "paintpalette.fill", sticker: "brush"),
+        WorkspaceItem(name: "Drops", accentHex: "#2EC47A", symbolName: "tray.and.arrow.down.fill", sticker: "box")
     ]
 }
 

@@ -122,14 +122,21 @@ private struct PlanSlip: View {
 private struct FeatureRow: View {
     let feature: ProFeature
     let isRequested: Bool
+    @StateObject private var hover = HoverState()
+
+    private var doodle: Doodle {
+        switch feature {
+        case .transforms: .wand
+        case .pasteQueue: .plane
+        case .workspaces: .folder
+        case .snippets: .scissors
+        case .insights: .bulb
+        }
+    }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 11) {
-            Image(systemName: feature.symbolName)
-                .font(.system(size: 13))
-                .foregroundStyle(isRequested ? AnyShapeStyle(Brand.orange) : AnyShapeStyle(.secondary))
-                .frame(width: 20)
-                .accessibilityHidden(true)
+        HStack(spacing: 11) {
+            PerkyDoodle(doodle: doodle, size: 28, isOn: isRequested, isHovered: hover.isOn)
             VStack(alignment: .leading, spacing: 1) {
                 Text(feature.title).font(.system(size: 13, weight: .medium))
                 Text(feature.detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -139,6 +146,7 @@ private struct FeatureRow: View {
         .background {
             if isRequested { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Brand.orange.opacity(0.13)) }
         }
+        .onHover { hover.isOn = $0 }
         .accessibilityElement(children: .combine)
     }
 }

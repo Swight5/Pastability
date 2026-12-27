@@ -12,6 +12,9 @@ struct StudioView: View {
 
     private let tone = SlipTone.ink
     private var anim: Animation? { reduceMotion ? nil : Motion.glide }
+    /// The Colors gallery is a wall here too.
+    private var showsColors: Bool { controller.studioSection == .clips && controller.gallery == .kind(.color) }
+    private var showsWall: Bool { showsColors && controller.wall.side != .copied }
 
     var body: some View {
         let matches = controller.studioSection == .clips ? controller.filteredMatches : []
@@ -23,10 +26,21 @@ struct StudioView: View {
             VStack(spacing: 0) {
                 toolbar(count: matches.count)
                 HStack(spacing: 0) {
-                    section(matches: matches, active: active)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .overlay(alignment: .bottom) { FloatingTray(controller: controller, isCompact: controller.inspectorOpen) }
-                    if controller.inspectorOpen, controller.studioSection == .clips, let active {
+                    Group {
+                        if showsColors {
+                            ColorGallery(controller: controller, surface: .studio) {
+                                section(matches: matches, active: active).padding(.horizontal, -18).frame(maxHeight: .infinity)
+                            }
+                            .padding(.init(top: 12, leading: 18, bottom: controller.wall.side == .copied ? 0 : 16, trailing: 18))
+                        } else {
+                            section(matches: matches, active: active)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottom) {
+                        FloatingTray(controller: controller, isCompact: controller.inspectorOpen).padding(.bottom, showsWall ? 78 : 0)
+                    }
+                    if controller.inspectorOpen, !showsWall, controller.studioSection == .clips, let active {
                         Rectangle().fill(tone.hairline).frame(width: 1)
                         StudioInspector(item: active.item, controller: controller) { openTransform(active.item) }
                             .frame(width: 316)
@@ -35,8 +49,10 @@ struct StudioView: View {
                 }
             }
         }
-        .accessibilityHidden(controller.transformSurface == .studio)
+        .accessibilityHidden(controller.transformSurface == .studio || composesColor || controller.showingNewWorkspaceComposer)
         .overlay { transformOverlay(active?.item) }
+        .overlay { colorOverlay }
+        .overlay { galleryOverlay }
         .background(Color(hex: 0x0D0C0B))
         .ignoresSafeArea()
         .environment(\.slipTone, tone)
@@ -71,12 +87,14 @@ struct StudioView: View {
             Spacer(minLength: 0)
             if controller.studioSection != .insights {
                 SearchField(
-                    prompt: controller.studioSection == .clips ? "Search clips" : "Search snippets",
+                    prompt: showsWall ? "Teal, PB-0427 or #E87E24" : (controller.studioSection == .clips ? "Search clips" : "Search snippets"),
                     text: $controller.searchQuery, focus: $searchFocused, onSubmit: pasteActive
                 )
                 .frame(minWidth: 130, maxWidth: 270)
             }
             switch controller.studioSection {
+            case .clips where showsWall:
+                EmptyView()
             case .clips:
                 SlipSegments(
                     options: GalleryViewMode.allCases.map { .init(value: $0, title: $0.title, symbol: $0.symbol) },
@@ -92,7 +110,7 @@ struct StudioView: View {
                     .fixedSize()
                     .help("Dates, sorting and selection")
                     .accessibilityLabel("View Options")
-                    SlipIconButton(symbol: "text.viewfinder", label: "Copy Text from Screen", shortcut: "⌃⌘T") {
+                    SlipIconButton(symbol: "text.viewfinder", label: "Copy Text from Screen", shortcut: controller.keys(for: .screenText)) {
                         controller.triggerInteractiveScreenOCR()
                     }
                     SlipIconButton(symbol: "sidebar.right", label: "Details", shortcut: "⌘I", isOn: controller.inspectorOpen, action: toggleInspector)
@@ -115,6 +133,7 @@ struct StudioView: View {
 
     private func idleStatus(_ count: Int) -> String {
         switch controller.studioSection {
+        case .clips where showsWall: "\(ColorAtlas.count.formatted()) on the wall, \(controller.colors.pins.count) of yours"
         case .clips: count == 1 ? "1 clip" : "\(count) clips"
         case .snippets: "\(controller.snippets.count) saved"
         case .insights: "Calculated on this Mac"
@@ -201,28 +220,53 @@ struct StudioView: View {
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
+        .background(alignment: .bottom) { ShelfPrint(color: Brand.orange, strength: Theme.shared.look.dots).frame(height: 260) }
         // Cards leave at the edge of the row, not over the sidebar.
         .clipped()
     }
 
+    /// A panel over the studio, with everything behind it dimmed. Clicking beside it closes it.
     @ViewBuilder
-    private func transformOverlay(_ item: ClipItem?) -> some View {
+    private func panel(isOpen: Bool, size: CGSize, onClose: @escaping () -> Void, @ViewBuilder content: () -> some View) -> some View {
         ZStack {
-            if controller.transformSurface == .studio, let item {
+            if isOpen {
                 Color.black.opacity(0.6)
-                    .onTapGesture(perform: closeTransform)
+                    .onTapGesture(perform: onClose)
                     .accessibilityHidden(true)
                     .transition(.opacity)
-                TransformView(item: item, controller: controller, onDismiss: closeTransform)
-                    .frame(width: 700, height: 470)
+                content()
+                    .frame(width: size.width, height: size.height > 0 ? size.height : nil)
                     .background {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(tone.surface)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(tone.surface)
                             .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
                     }
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tone.hairline))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(tone.hairline))
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
                     .accessibilityAddTraits(.isModal)
             }
+        }
+    }
+
+    private func transformOverlay(_ item: ClipItem?) -> some View {
+        panel(isOpen: controller.transformSurface == .studio && item != nil, size: CGSize(width: 700, height: 470), onClose: closeTransform) {
+            if let item { TransformView(item: item, controller: controller, onDismiss: closeTransform) }
+        }
+    }
+
+    private var composesColor: Bool { controller.wall.draft != nil && controller.wall.draftSurface == .studio }
+
+    private var colorOverlay: some View {
+        panel(isOpen: composesColor, size: CGSize(width: 700, height: 372), onClose: { withAnimation(anim) { controller.wall.draft = nil } }) {
+            ColorComposer(controller: controller).padding(26)
+        }
+    }
+
+    private var galleryOverlay: some View {
+        panel(
+            isOpen: controller.showingNewWorkspaceComposer && !controller.islandIsExpanded, size: CGSize(width: 520, height: 0),
+            onClose: { withAnimation(anim) { controller.showingNewWorkspaceComposer = false } }
+        ) {
+            WorkspaceComposer(controller: controller).padding(4)
         }
     }
 
@@ -253,8 +297,10 @@ struct StudioView: View {
 
     private func pasteActive() {
         switch controller.studioSection {
+        case .clips where showsWall:
+            controller.pastePickedColor()
         case .clips:
-            if let item = controller.activeMatch(in: controller.filteredMatches)?.item { controller.pasteItem(item) }
+            if let item = controller.activeMatch(in: controller.filteredMatches)?.item { controller.pasteItem(item, plainTextOnly: ReturnKey.wantsPlainText) }
         case .snippets:
             if let snippet = controller.filteredSnippets.first { controller.useSnippet(snippet) }
         case .insights:
@@ -271,12 +317,11 @@ struct StudioView: View {
                     }
                     KeyCommands {
                         // Left and right move the cursor while there is text to move it through.
-                        if controller.viewMode != .list, controller.searchQuery.isEmpty, !controller.isComposing {
-                            Button("") { withAnimation(anim) { controller.moveSelection(by: -1, in: controller.filteredMatches) } }
-                                .keyboardShortcut(.leftArrow, modifiers: [])
-                            Button("") { withAnimation(anim) { controller.moveSelection(by: 1, in: controller.filteredMatches) } }
-                                .keyboardShortcut(.rightArrow, modifiers: [])
+                        if showsWall || controller.viewMode != .list, controller.searchQuery.isEmpty, !controller.isComposing {
+                            Button("") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+                            Button("") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
                         }
+                        if showsWall { WallKeys(controller: controller) }
                         Button("") {
                             if !TextFocus.selectedAll() { withAnimation(anim) { controller.selectAllVisible() } }
                         }
@@ -285,6 +330,10 @@ struct StudioView: View {
                     }
                 }
                 KeyCommands {
+                    // The search field sends Return itself.
+                    if !searchFocused, !controller.isComposing, !composesColor {
+                        Button("", action: pasteActive).keyboardShortcut(.return, modifiers: [])
+                    }
                     Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command)
                     Button("", action: dismissTopmost).keyboardShortcut(.escape, modifiers: [])
                 }
@@ -292,9 +341,19 @@ struct StudioView: View {
         }
     }
 
+    private func step(_ delta: Int) {
+        withAnimation(anim) {
+            if showsWall { controller.stepColor(columns: delta) } else { controller.moveSelection(by: delta, in: controller.filteredMatches) }
+        }
+    }
+
     private func dismissTopmost() {
         withAnimation(anim) {
-            if controller.isEditingSelectedClip {
+            if composesColor {
+                controller.wall.draft = nil
+            } else if controller.wall.isHoldingPin {
+                controller.wall.isHoldingPin = false
+            } else if controller.isEditingSelectedClip {
                 controller.isEditingSelectedClip = false
             } else if controller.showingNewSnippetComposer || controller.showingNewWorkspaceComposer {
                 controller.showingNewSnippetComposer = false
@@ -334,11 +393,25 @@ private struct StudioSidebar: View {
         }
     }
 
+    private func open(_ id: ClipGallery) {
+        switch id {
+        case .snippets: withAnimation(reduceMotion ? nil : Motion.glide) { controller.studioSection = .snippets }
+        case .all, .new: show {}
+        case .pinned: show { controller.pinnedOnly = true }
+        case .kind(let kind): show { controller.selectedFilter = kind }
+        case .mine(let id): show { controller.activeWorkspaceID = id }
+        }
+    }
+
+    private func isOpen(_ id: ClipGallery) -> Bool {
+        if id == .snippets { return controller.studioSection == .snippets }
+        return showsClips && controller.activeTagFilter == nil && controller.gallery == id
+    }
+
     var body: some View {
-        let kinds = Dictionary(grouping: controller.items, by: \.kind.gallery).mapValues(\.count)
-        let workspaces = Dictionary(grouping: controller.items.compactMap(\.workspaceID)) { $0 }.mapValues(\.count)
-        let isUnfiltered = controller.selectedFilter == nil && !controller.pinnedOnly
-            && controller.activeTagFilter == nil && controller.activeWorkspaceID == nil
+        let galleries = controller.galleries
+        let mine = galleries.filter { if case .mine = $0.id { true } else { false } }
+        let built = galleries.filter { gallery in !mine.contains { $0.id == gallery.id } && (gallery.count > 0 || gallery.id == .all || gallery.id == .kind(.color) || gallery.id == .snippets || isOpen(gallery.id)) }
 
         VStack(spacing: 0) {
             ScrollView {
@@ -349,49 +422,27 @@ private struct StudioSidebar: View {
                     }
                     .padding(.leading, 5)
                     .padding(.bottom, 14)
-                    row("All Clips", "tray.full", count: controller.items.count, isOn: showsClips && isUnfiltered) { show {} }
-                    row("Pinned", "pin", count: controller.items.count(where: \.isPinned), isOn: showsClips && controller.pinnedOnly) {
-                        show { controller.pinnedOnly = true }
-                    }
-                    row("Snippets", "text.quote", count: controller.snippets.count, isOn: controller.studioSection == .snippets) {
-                        withAnimation(reduceMotion ? nil : Motion.glide) { controller.studioSection = .snippets }
-                    }
-                    row("Insights", "chart.bar", isOn: controller.studioSection == .insights) {
+                    ForEach(built) { row($0) }
+                    SidebarRow(title: "Insights", symbol: "chart.bar", doodle: .bulb, count: nil, isOn: controller.studioSection == .insights, namespace: namespace) {
                         withAnimation(reduceMotion ? nil : Motion.glide) { controller.studioSection = .insights }
-                    }
-
-                    heading("Galleries")
-                    ForEach(PastabilityController.galleryKinds.filter { kinds[$0] != nil }) { kind in
-                        row(kind.displayName, kind.symbolName, count: kinds[kind], isOn: showsClips && controller.selectedFilter == kind) {
-                            show { controller.selectedFilter = kind }
-                        }
                     }
 
                     HStack {
                         heading("My galleries")
                         Spacer()
                         SlipIconButton(symbol: "plus", label: "New Gallery", size: 22) {
-                            withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingNewWorkspaceComposer.toggle() }
+                            withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingNewWorkspaceComposer = true }
                         }
                         .padding(.top, 12)
                     }
-                    if controller.showingNewWorkspaceComposer {
-                        WorkspaceComposer(controller: controller).padding(.bottom, 6)
-                    }
-                    ForEach(controller.workspaces) { workspace in
-                        row(
-                            workspace.name, nil, dot: .workspace(workspace.accentHex), count: workspaces[workspace.id],
-                            isOn: showsClips && controller.activeWorkspaceID == workspace.id
-                        ) { show { controller.activeWorkspaceID = workspace.id } }
-                        .contextMenu {
-                            Button("Remove “\(workspace.name)”") { controller.deleteWorkspace(workspace) }
-                        }
+                    ForEach(mine) { gallery in
+                        row(gallery).contextMenu { WorkspaceMenu(controller: controller, id: gallery.id) }
                     }
 
                     if !controller.allTags.isEmpty {
                         heading("Tags")
                         ForEach(controller.allTags, id: \.self) { tag in
-                            row(tag, "number", isOn: showsClips && controller.activeTagFilter == tag) {
+                            SidebarRow(title: tag, symbol: "number", count: nil, isOn: showsClips && controller.activeTagFilter == tag, namespace: namespace) {
                                 show { controller.activeTagFilter = tag }
                             }
                         }
@@ -423,17 +474,45 @@ private struct StudioSidebar: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func row(
-        _ title: String, _ symbol: String?, dot: Color? = nil, count: Int? = nil, isOn: Bool, action: @escaping () -> Void
-    ) -> some View {
-        SidebarRow(title: title, symbol: symbol, dot: dot, count: count, isOn: isOn, namespace: namespace, action: action)
+    private func row(_ gallery: GalleryInfo) -> some View {
+        SidebarRow(
+            title: gallery.id == .all ? "All Clips" : gallery.title, symbol: gallery.symbol, doodle: gallery.doodle, dot: gallery.dot, ink: gallery.ink,
+            count: gallery.count, isOn: isOpen(gallery.id), namespace: namespace
+        ) { open(gallery.id) }
+    }
+}
+
+/// Another sticker or color for a gallery of yours, or the end of it.
+struct WorkspaceMenu: View {
+    let controller: PastabilityController
+    let id: ClipGallery
+
+    var body: some View {
+        if case .mine(let id) = id, let workspace = controller.workspace(for: id) {
+            Menu("Sticker") {
+                ForEach(Doodle.choices, id: \.self) { doodle in
+                    Button { controller.changeWorkspace(id) { $0.sticker = doodle.rawValue } } label: {
+                        Label { Text(doodle.title) } icon: { Image(nsImage: doodle.image(size: 18)) }
+                    }
+                }
+            }
+            Menu("Color") {
+                ForEach(WorkspaceComposer.inks, id: \.1) { name, hex in
+                    Button(name) { controller.changeWorkspace(id) { $0.accentHex = hex } }
+                }
+            }
+            Divider()
+            Button("Remove “\(workspace.name)”") { controller.deleteWorkspace(workspace) }
+        }
     }
 }
 
 private struct SidebarRow: View {
     let title: String
-    let symbol: String?
-    let dot: Color?
+    let symbol: String
+    var doodle: Doodle?
+    var dot: Color?
+    var ink: Color?
     let count: Int?
     let isOn: Bool
     let namespace: Namespace.ID
@@ -446,20 +525,25 @@ private struct SidebarRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Group {
-                    if let symbol { Image(systemName: symbol).font(.system(size: 12.5)) }
-                    if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
+                    if let doodle, Theme.shared.look.icons == .stickers {
+                        PerkyDoodle(doodle: doodle, size: 21, edge: !isOn, isOn: isOn, isHovered: hover.isOn)
+                    } else if let dot {
+                        Circle().fill(dot).frame(width: 8, height: 8)
+                    } else {
+                        Image(systemName: symbol).font(.system(size: 12.5))
+                    }
                 }
-                .frame(width: 18)
+                .frame(width: 21)
                 Text(title).font(.system(size: 13, weight: isOn ? .bold : .medium)).lineLimit(1)
                 Spacer(minLength: 4)
                 if let count { Text("\(count)").font(.system(size: 11.5, weight: .semibold)).monospacedDigit().foregroundStyle(isOn ? SlipTone.paper.secondary : tone.tertiary) }
             }
             .foregroundStyle(isOn ? Brand.ink : tone.secondary)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
+            .padding(.horizontal, 7)
+            .frame(height: 30)
             .background {
                 if isOn {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.paper)
+                    GalleryLabel(ink: ink ?? Brand.orange)
                         .matchedGeometryEffect(id: "selection", in: namespace)
                 } else if hover.isOn {
                     RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tone.fill)

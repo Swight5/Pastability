@@ -5,11 +5,11 @@ final class ToastHUD {
     private var panel: NSPanel?
     private var dismissTask: Task<Void, Never>?
 
-    func show(message: String, symbol: String = "checkmark.circle.fill") {
+    func show(message: String, symbol: String = "checkmark.circle.fill", color: Color? = nil) {
         dismissTask?.cancel()
         panel?.close()
 
-        let hosting = NSHostingView(rootView: ToastView(message: message, symbol: symbol))
+        let hosting = NSHostingView(rootView: ToastView(message: message, symbol: symbol, color: color))
         let fitting = hosting.fittingSize
 
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -61,16 +61,18 @@ final class ToastHUD {
 struct ToastView: View {
     let message: String
     let symbol: String
-    private let tone = SlipTone.paper
+    /// A color this is about, shown in place of the usual highlight.
+    var color: Color?
+    private var tone: SlipTone { .paper }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         HStack(spacing: 9) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .heavy))
-                .foregroundStyle(Brand.ink)
+                .foregroundStyle(color == nil ? Brand.onOrange : .clear)
                 .frame(width: 24, height: 24)
-                .background(Brand.orange, in: Circle())
+                .background(color ?? Brand.orange, in: Circle())
                 .overlay(Circle().stroke(Brand.ink, lineWidth: 1.5))
             Text(message).foregroundStyle(tone.text)
         }

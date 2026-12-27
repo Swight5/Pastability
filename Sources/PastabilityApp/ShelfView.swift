@@ -106,7 +106,7 @@ struct ShelfView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Pastability (⌃⌘V)")
+        .help(controller.tip("Pastability", .shelf))
         .accessibilityLabel("Open Pastability")
     }
 
@@ -116,12 +116,12 @@ struct ShelfView: View {
             if news.isBusy {
                 ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 14, height: 14)
             } else {
-                Image(systemName: news.symbol).foregroundStyle(Brand.orange).frame(width: 16)
+                Image(systemName: news.symbol).foregroundStyle(Brand.orangeOnInk).frame(width: 16)
             }
         } else if !controller.pasteQueue.isEmpty {
             Text("\(controller.pasteQueue.count)")
                 .monospacedDigit()
-                .foregroundStyle(Brand.ink)
+                .foregroundStyle(Brand.onOrange)
                 .frame(minWidth: 17, minHeight: 17)
                 .background(Brand.orange, in: Circle())
                 .accessibilityLabel("\(controller.pasteQueue.count) queued")
@@ -145,12 +145,24 @@ struct ShelfView: View {
                     .transition(.opacity)
             } else {
                 galleryBar.frame(height: 26).padding(.top, 8).padding(.bottom, 6)
-                stage(matches).frame(height: ShelfLayout.stageHeight)
-                FloatingTray(controller: controller, isCompact: true)
-                    .frame(height: trayHeight + 12, alignment: .top)
-                    .padding(.top, trayHeight > 0 ? 8 : 0)
+                if controller.showsColorWall {
+                    colorGallery(matches).padding(.bottom, 14)
+                        .overlay(alignment: .bottom) { FloatingTray(controller: controller, isCompact: true).padding(.bottom, 74) }
+                } else {
+                    Group {
+                        if controller.showsColorGallery {
+                            colorGallery(matches).frame(height: ShelfLayout.stageHeight + 36)
+                        } else {
+                            stage(matches).frame(height: ShelfLayout.stageHeight)
+                        }
+                    }
+                    FloatingTray(controller: controller, isCompact: true)
+                        .frame(height: trayHeight + 12, alignment: .top)
+                        .padding(.top, trayHeight > 0 ? 8 : 0)
+                }
             }
         }
+        .background(alignment: .bottom) { print }
         .overlay {
             if let drag = controller.incomingDrag {
                 DropPanels(controller: controller, hasFiles: drag.hasFiles)
@@ -173,6 +185,32 @@ struct ShelfView: View {
         }
     }
 
+    /// Comic dots at the foot of the shelf, in the ink of the open gallery. Changing galleries sends lines across the page.
+    private var print: some View {
+        let isPlain = controller.shelfPanel == nil && !controller.showsColorWall
+        return ZStack {
+            if isPlain {
+                ShelfPrint(color: controller.galleryInk, strength: Theme.shared.look.dots).transition(.opacity)
+                ActionBurst(color: controller.galleryInk.opacity(0.5)).id(controller.shelfShowsGalleries ? .new : controller.gallery)
+            }
+        }
+        .animation(anim, value: controller.gallery)
+        .allowsHitTesting(false)
+    }
+
+    private func colorGallery(_ matches: [SearchMatch]) -> some View {
+        ColorGallery(controller: controller, surface: .island) {
+            stage(matches).padding(.horizontal, -16)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+    }
+
+    private var searchPrompt: String {
+        if controller.islandTab == .snippets { return "Search snippets" }
+        return controller.showsColorWall ? "Teal, PB-0427 or #E87E24" : "Search"
+    }
+
     /// Search and tools, on either side of the camera.
     private var topBar: some View {
         HStack(spacing: 0) {
@@ -180,7 +218,7 @@ struct ShelfView: View {
                 AppMark(size: 24)
                 if controller.shelfPanel == nil {
                     SearchField(
-                        prompt: controller.islandTab == .snippets ? "Search snippets" : "Search",
+                        prompt: searchPrompt,
                         text: $controller.searchQuery, focus: $searchFocused, onSubmit: pasteActive, height: 25
                     )
                     .task(id: controller.shelfTypingRequest) {
@@ -206,11 +244,13 @@ struct ShelfView: View {
                     Button("New Note") { open { controller.showingQuickNoteComposer = true } }
                     Button("New Snippet") { open { controller.showingNewSnippetComposer = true } }
                     Button("New Gallery") { open { controller.openGallery(.new) } }
+                    Button("New Color") { open { controller.gallery = .kind(.color); controller.mixColor(on: .island) } }
                     Divider()
-                    Button("Copy Text from Screen (⌃⌘T)") { controller.triggerInteractiveScreenOCR() }
+                    Button(controller.tip("Copy Text from Screen", .screenText)) { controller.triggerInteractiveScreenOCR() }
+                    Button(controller.tip("Pick a Color from Screen", .pickColor)) { controller.pickColorFromScreen(on: .island) }
                     Button("Add Files…") { controller.openFilePickerAndStage() }
                 }
-                SlipIconButton(symbol: "square.grid.2x2", label: "Open Studio", shortcut: "⌃⌘G", size: 27) {
+                SlipIconButton(symbol: "square.grid.2x2", label: "Open Studio", shortcut: controller.keys(for: .studio), size: 27) {
                     // Open first. Closing the shelf hands focus back only when no window of ours needs it.
                     controller.onToggleFullGallery?()
                     onRequestCollapse()
@@ -282,6 +322,7 @@ struct ShelfView: View {
         let snippets = controller.filteredSnippets
         if snippets.isEmpty {
             EmptyNote(
+                doodle: .scissors,
                 title: controller.searchQuery.isEmpty ? "No snippets yet" : "No snippets match “\(controller.searchQuery)”",
                 message: "Save text you type often, then paste it from here."
             ) {
@@ -316,6 +357,7 @@ struct ShelfView: View {
     }
 
     private func pasteActive() {
+        if controller.showsColorWall { return controller.pastePickedColor() }
         if controller.shelfShowsGalleries {
             let gallery = controller.centeredGallery ?? .all
             return gallery == .new ? open { controller.openGallery(.new) } : withAnimation(anim) { controller.openGallery(gallery) }
@@ -324,7 +366,7 @@ struct ShelfView: View {
             let snippets = controller.filteredSnippets
             if let snippet = snippets.first(where: { $0.id == controller.selectedSnippetID }) ?? snippets.first { controller.useSnippet(snippet) }
         } else if let item = controller.shelfActive(in: controller.shelfMatches)?.item {
-            controller.pasteItem(item)
+            controller.pasteItem(item, plainTextOnly: ReturnKey.wantsPlainText)
         }
     }
 
@@ -341,6 +383,7 @@ struct ShelfView: View {
                         Button("") { move(1) }.keyboardShortcut(.rightArrow, modifiers: [])
                         Button("") {
                             if controller.shelfShowsGalleries { return pasteActive() }
+                            if controller.showsColorWall { return controller.copyPickedColor() }
                             guard !controller.shelfMatches.isEmpty, controller.islandTab == .history else { return }
                             withAnimation(anim) {
                                 if controller.shelfDetailOpen { controller.closeShelfPanel() } else { controller.shelfDetailOpen = true }
@@ -352,6 +395,7 @@ struct ShelfView: View {
                     if controller.shelfShowsGalleries || !searchFocused, !controller.isComposing {
                         Button("", action: pasteActive).keyboardShortcut(.return, modifiers: [])
                     }
+                    if controller.showsColorWall { WallKeys(controller: controller) }
                     Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command)
                     Button("", action: toggleGalleries).keyboardShortcut("g", modifiers: .command)
                     Button("") { controller.onOpenPreferences?(); onRequestCollapse() }.keyboardShortcut(",", modifiers: .command)
@@ -368,7 +412,9 @@ struct ShelfView: View {
     /// Esc backs out one step at a time.
     private func dismissTopmost() {
         withAnimation(anim) {
-            if controller.shelfPanel != nil {
+            if controller.wall.isHoldingPin {
+                controller.wall.isHoldingPin = false
+            } else if controller.shelfPanel != nil {
                 controller.closeShelfPanel()
             } else if controller.isSelectionMode {
                 controller.clearSelection()
@@ -385,6 +431,20 @@ struct ShelfView: View {
     }
 }
 
+/// Keys that only mean something on the color wall.
+struct WallKeys: View {
+    let controller: PastabilityController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let anim = reduceMotion ? nil : Motion.glide
+        Button("") { withAnimation(anim) { controller.wall.zoom(by: 1.8) } }.keyboardShortcut("+", modifiers: .command)
+        Button("") { withAnimation(anim) { controller.wall.zoom(by: 1.8) } }.keyboardShortcut("=", modifiers: .command)
+        Button("") { withAnimation(anim) { controller.wall.zoom(by: 0.55) } }.keyboardShortcut("-", modifiers: .command)
+        Button("") { withAnimation(anim) { controller.wall.showAll() } }.keyboardShortcut("0", modifiers: .command)
+    }
+}
+
 // MARK: - Stages
 
 /// The clips of one gallery, with the one Return pastes in the middle.
@@ -398,12 +458,11 @@ private struct ClipStage: View {
 
     var body: some View {
         let activeID = controller.shelfActive(in: matches)?.item.id
-        let numbers = Dictionary(uniqueKeysWithValues: controller.settings.quickPasteEnabled
-            ? controller.quickPasteItems.enumerated().map { ($1.id, $0 + 1) } : [])
+        let numbers = Dictionary(uniqueKeysWithValues: controller.quickPasteItems.enumerated().map { ($1.id, $0 + 1) })
         let center = Binding<UUID?>(get: { activeID }, set: { if let id = $0 { controller.selectedItemID = id } })
         Stage(items: matches, id: \.item.id, geometry: ShelfLayout.stage, center: center) { match in
             ShelfCard(
-                match: match, controller: controller, isActive: match.item.id == activeID, quickNumber: numbers[match.item.id],
+                match: match, controller: controller, isActive: match.item.id == activeID, quickKeys: numbers[match.item.id].flatMap(controller.quickKeys),
                 onOpen: {
                     // Looking needs no typing, so the app you are in keeps the keyboard.
                     withAnimation(reduceMotion ? nil : Motion.glide) {
@@ -425,7 +484,7 @@ private struct GalleryStage: View {
     let onOpen: (ClipGallery) -> Void
 
     var body: some View {
-        let stacks = controller.galleries + [GalleryInfo(id: .new, title: "New Gallery", symbol: "plus")]
+        let stacks = controller.galleries + [PastabilityController.newGallery]
         let center = Binding<ClipGallery?>(get: { controller.centeredGallery ?? .all }, set: { if let id = $0 { controller.centeredGallery = id } })
         Stage(items: stacks, id: \.id, geometry: ShelfLayout.stage, center: center) { gallery in
             GalleryStack(gallery: gallery, controller: controller, isCentered: gallery.id == center.wrappedValue) { onOpen(gallery.id) }
@@ -460,6 +519,7 @@ private struct ShelfPanelView: View {
             case .note: NoteComposer(controller: controller).frame(maxWidth: 520)
             case .workspace: WorkspaceComposer(controller: controller).frame(maxWidth: 520)
             case .snippet: SnippetComposer(controller: controller).frame(maxWidth: 520)
+            case .color: ColorComposer(controller: controller).padding(.init(top: 12, leading: 26, bottom: 20, trailing: 26))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -534,18 +594,18 @@ struct DropPanels: View {
             HStack(spacing: gutter) {
                 DropPanel(
                     title: hasFiles ? "Keep here" : "Drop to keep", detail: hasFiles ? "Drag it back out any time" : "Text, links and images",
-                    symbol: "tray.and.arrow.down.fill", action: .keep, shape: ComicPanel(slantsLeft: false, slantsRight: hasFiles), controller: controller
+                    doodle: .stack, action: .keep, shape: ComicPanel(slantsLeft: false, slantsRight: hasFiles), controller: controller
                 )
                 .frame(width: hasFiles ? wide : geometry.size.width)
                 if hasFiles {
                     DropPanel(
                         title: "Make a ZIP", detail: "Saved to your Desktop",
-                        symbol: "doc.zipper", action: .zip, shape: ComicPanel(slantsLeft: true, slantsRight: true), controller: controller
+                        doodle: .box, action: .zip, shape: ComicPanel(slantsLeft: true, slantsRight: true), controller: controller
                     )
                     .frame(width: narrow)
                     DropPanel(
                         title: "AirDrop", detail: "Send to a device nearby",
-                        symbol: "dot.radiowaves.left.and.right", action: .airDrop, shape: ComicPanel(slantsLeft: true, slantsRight: false), controller: controller
+                        doodle: .plane, action: .airDrop, shape: ComicPanel(slantsLeft: true, slantsRight: false), controller: controller
                     )
                     .frame(width: narrow)
                 }
@@ -557,7 +617,7 @@ struct DropPanels: View {
 private struct DropPanel: View {
     let title: String
     let detail: String
-    let symbol: String
+    let doodle: Doodle
     let action: DropAction
     let shape: ComicPanel
     let controller: PastabilityController
@@ -570,13 +630,9 @@ private struct DropPanel: View {
         let isOn = target.isOn
         let tone: SlipTone = isOn ? .paper : .ink
         VStack(spacing: 5) {
-            Image(systemName: symbol)
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(isOn ? Brand.ink : Brand.orange)
-                .scaleEffect(isOn && !reduceMotion ? 1.18 : 1)
-                .padding(.bottom, 5)
-            Text(title).font(.system(size: 16, weight: .heavy)).foregroundStyle(tone.text)
-            Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(isOn ? Brand.ink : tone.secondary)
+            PerkyDoodle(doodle: doodle, size: 52, isHovered: isOn).padding(.bottom, 4)
+            Text(title).font(.system(size: 16, weight: .heavy)).foregroundStyle(isOn ? Brand.onOrange : tone.text)
+            Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(isOn ? Brand.onOrange : tone.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {

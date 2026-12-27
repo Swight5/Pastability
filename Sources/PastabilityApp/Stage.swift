@@ -8,6 +8,8 @@ nonisolated struct StageGeometry: Sendable {
     /// How many cards from the middle it takes to reach the smallest size.
     var reach: CGFloat = 2
     var gap: CGFloat = 10
+    /// Degrees each card turns for every step from the middle, like a hand of cards.
+    var lean: CGFloat = 0
 
     /// The scroll distance from one card to the next.
     var pitch: CGFloat { card.width * side + gap }
@@ -26,6 +28,14 @@ nonisolated struct StageGeometry: Sendable {
 
     /// Where the middle of a card ends up, measured from the middle of the stage.
     func position(at distance: CGFloat) -> CGFloat { distance * pitch + shift(at: distance) }
+
+    func angle(at distance: CGFloat) -> CGFloat { lean * min(max(distance, -reach), reach) }
+
+    /// Leaning cards also sink a little, along the arc of the hand.
+    func drop(at distance: CGFloat) -> CGFloat {
+        let near = min(abs(distance), reach + 1)
+        return lean * near * near * 0.7
+    }
 
     func opacity(at distance: CGFloat) -> CGFloat {
         1 - 0.72 * min(max(abs(distance) - 0.7, 0) / 2.3, 1)
@@ -71,7 +81,8 @@ struct Stage<Item, ID: Hashable & Sendable, Card: View>: View {
                                 let gathered = -away * geometry.pitch
                                 return content
                                     .scaleEffect(geometry.scale(at: away) * (0.7 + 0.3 * spread))
-                                    .offset(x: gathered + (geometry.shift(at: away) - gathered) * spread)
+                                    .rotationEffect(.degrees(geometry.angle(at: away) * spread))
+                                    .offset(x: gathered + (geometry.shift(at: away) - gathered) * spread, y: geometry.drop(at: away) * spread)
                                     .opacity(geometry.opacity(at: away) * spread)
                             }
                             // Cards take the space of a small one, and the stage moves them apart from there.

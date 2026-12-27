@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Pastability</title><link rel="stylesheet" href="base.css">
+<style>
+  #tab { position: absolute; left: 50%; top: 0; display: flex; align-items: center; justify-content: space-between; width: 132px; height: 8px; margin-left: -66px; padding: 0 10px; border-radius: 0 0 8px 8px; background: #000; overflow: hidden; transition: width .3s var(--peel), height .3s var(--peel), margin .3s var(--peel), box-shadow .2s; }
+  #tab::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: var(--accent); transition: width .3s var(--peel), margin .3s var(--peel), background-color .2s; }
+  #tab:hover::after { width: 54px; margin-left: -27px; }
+  .full #tab { width: 168px; height: 30px; margin-left: -84px; border-radius: 0 0 11px 11px; }
+  .full #tab::after { display: none; }
+  #tab > * { opacity: 0; }
+  .full #tab > * { opacity: 1; }
+  #tab img { width: 18px; }
+  #tab b { font-size: 12.5px; color: var(--soft); }
+  .saved #tab::after { animation: saved .7s var(--peel); }
+  @keyframes saved { 30% { width: 104px; margin-left: -52px; background: var(--new, var(--copy)); } }
+  .saved.full #tab img { animation: hop .6s var(--peel); }
+  @keyframes hop { 35% { transform: translateY(-5px) rotate(-10deg) scale(1.15); } }
+  #news { position: absolute; left: 50%; top: 0; display: flex; align-items: center; gap: 9px; max-width: 336px; height: 38px; padding: 0 16px 0 12px; border-radius: 0 0 13px 13px; background: #000; font-weight: 700; font-size: 13px; white-space: nowrap; transform: translate(-50%, -110%); transition: transform .32s var(--peel); }
+  .tells #news { transform: translate(-50%, 0); }
+  .tells #tab { opacity: 0; }
+</style>
+<body><div id="tab"><img src="../ui/logo.svg" alt=""><b id="count"></b></div><div id="news" role="status"></div>
+<script src="doodles.js"></script><script type="module" src="tab.js"></script></body></html>

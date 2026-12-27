@@ -27,7 +27,7 @@ struct InsightsView: View {
                 .frame(maxWidth: .infinity)
             }
         } else {
-            EmptyNote(title: "Insights is part of Pro", message: ProFeature.insights.detail) {
+            EmptyNote(doodle: .bulb, title: "Insights is part of Pro", message: ProFeature.insights.detail) {
                 Button("See What’s in Pro") { controller.showPlan(for: .insights) }.buttonStyle(.slip(.primary))
             }
         }

@@ -24,6 +24,12 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
     public var hasSeenWelcome: Bool
     public var shelfPlacement: ShelfPlacement
     public var quickPasteEnabled: Bool
+    public var look: ShelfLook
+    public var shortcuts: ShortcutMap
+    /// The quiz answers. Empty until someone finishes it.
+    public var profile: Profile?
+    /// The quiz has been offered once, whether or not it was finished.
+    public var hasSeenQuiz: Bool
 
     public static let defaultExcludedBundleIDs: [String] = [
         "com.1password.1password",
@@ -39,6 +45,7 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         case watchDesktopScreenshots, watchDownloadsScreenshots, autoBackupToDocuments
         case autoPasteOnSelect, showDockIcon, blurSensitiveClips, playSubtleSounds
         case excludedBundleIDs, lastBackupDate, hasSeenWelcome, shelfPlacement, quickPasteEnabled
+        case look, shortcuts, profile, hasSeenQuiz
     }
 
     public init(
@@ -56,7 +63,11 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         lastBackupDate: Date? = nil,
         hasSeenWelcome: Bool = false,
         shelfPlacement: ShelfPlacement = .automatic,
-        quickPasteEnabled: Bool = true
+        quickPasteEnabled: Bool = true,
+        look: ShelfLook = ShelfLook(),
+        shortcuts: ShortcutMap = .standard,
+        profile: Profile? = nil,
+        hasSeenQuiz: Bool = false
     ) {
         self.maxHistoryCount = maxHistoryCount
         self.notchShelfEnabled = notchShelfEnabled
@@ -73,6 +84,10 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         self.hasSeenWelcome = hasSeenWelcome
         self.shelfPlacement = shelfPlacement
         self.quickPasteEnabled = quickPasteEnabled
+        self.look = look
+        self.shortcuts = shortcuts
+        self.profile = profile
+        self.hasSeenQuiz = hasSeenQuiz
     }
 
     public init(from decoder: Decoder) throws {
@@ -93,6 +108,10 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         self.hasSeenWelcome = try c.decodeIfPresent(Bool.self, forKey: .hasSeenWelcome) ?? true
         self.shelfPlacement = (try? c.decodeIfPresent(ShelfPlacement.self, forKey: .shelfPlacement)) ?? .automatic
         self.quickPasteEnabled = try c.decodeIfPresent(Bool.self, forKey: .quickPasteEnabled) ?? true
+        self.look = c.value(.look, or: ShelfLook())
+        self.shortcuts = c.value(.shortcuts, or: .standard)
+        self.profile = (try? c.decodeIfPresent(Profile.self, forKey: .profile)) ?? nil
+        self.hasSeenQuiz = c.value(.hasSeenQuiz, or: false)
     }
 }
 
@@ -101,6 +120,8 @@ public struct VaultBackupPayload: Codable, Sendable {
     public let exportedAt: Date
     public let appName: String
     public let items: [ClipItem]
+    /// Your own colors. Backups from before the color wall don't have any.
+    public var colors: ColorCollection?
 }
 
 public final class LocalVaultStore: Sendable {
@@ -111,6 +132,7 @@ public final class LocalVaultStore: Sendable {
     public let workspacesFileURL: URL
     public let settingsFileURL: URL
     public let licenseFileURL: URL
+    public let colorsFileURL: URL
     public let backupDirectory: URL
 
     public init(baseDirectory: URL? = nil, backupDirectory: URL? = nil) {
@@ -127,6 +149,7 @@ public final class LocalVaultStore: Sendable {
         self.workspacesFileURL = appSupport.appendingPathComponent("workspaces.json")
         self.settingsFileURL = appSupport.appendingPathComponent("settings.json")
         self.licenseFileURL = appSupport.appendingPathComponent("license.json")
+        self.colorsFileURL = appSupport.appendingPathComponent("colors.json")
         self.backupDirectory = docsBackup
 
         try? fm.createDirectory(at: appSupport, withIntermediateDirectories: true)
@@ -189,6 +212,20 @@ public final class LocalVaultStore: Sendable {
         try data.write(to: settingsFileURL, options: .atomic)
     }
 
+    public func loadColors() -> ColorCollection {
+        guard let data = try? Data(contentsOf: colorsFileURL) else { return ColorCollection() }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode(ColorCollection.self, from: data)) ?? ColorCollection()
+    }
+
+    public func saveColors(_ colors: ColorCollection) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(colors).write(to: colorsFileURL, options: .atomic)
+    }
+
     public func loadLicenseRecord() -> LicenseRecord? {
         guard let data = try? Data(contentsOf: licenseFileURL) else { return nil }
         let decoder = JSONDecoder()
@@ -221,7 +258,7 @@ public final class LocalVaultStore: Sendable {
     }
 
     @discardableResult
-    public func writeBackup(items: [ClipItem]) throws -> URL {
+    public func writeBackup(items: [ClipItem], colors: ColorCollection? = nil) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
         let formatter = DateFormatter()
@@ -233,7 +270,8 @@ public final class LocalVaultStore: Sendable {
             version: 2,
             exportedAt: Date(),
             appName: "Pastability",
-            items: items
+            items: items,
+            colors: colors
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

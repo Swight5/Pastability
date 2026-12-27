@@ -1,35 +1,29 @@
 import Carbon
 import Foundation
 import os
+import PastabilityCore
 
-enum HotkeyAction: Equatable {
-    case toggleHistory    // ⌃⌘V
-    case captureOCR       // ⌃⌘T
-    case toggleNotch      // ⌃⌘N
-    case pasteNextQueued  // ⌃⌘B
-    case toggleStudio     // ⌃⌘G
-    case quickPaste(Int)  // ⌃⌘1 to ⌃⌘9
+/// A press that macOS hands over from any app. The number is 1 to 9 for quick paste, and 0 for everything else.
+struct HotkeyPress: Equatable {
+    let action: ShortcutAction
+    var number = 0
 
     var id: UInt32 {
-        switch self {
-        case .toggleHistory: 1
-        case .captureOCR: 2
-        case .toggleNotch: 3
-        case .pasteNextQueued: 4
-        case .toggleStudio: 5
-        case .quickPaste(let number): UInt32(10 + number)
-        }
+        action == .quickPaste ? UInt32(100 + number) : UInt32(ShortcutAction.allCases.firstIndex(of: action)! + 1)
+    }
+
+    init(_ action: ShortcutAction, number: Int = 0) {
+        self.action = action
+        self.number = number
     }
 
     init?(id: UInt32) {
-        switch id {
-        case 1: self = .toggleHistory
-        case 2: self = .captureOCR
-        case 3: self = .toggleNotch
-        case 4: self = .pasteNextQueued
-        case 5: self = .toggleStudio
-        case 11...19: self = .quickPaste(Int(id) - 10)
-        default: return nil
+        if (101...109).contains(id) {
+            self.init(.quickPaste, number: Int(id) - 100)
+        } else if ShortcutAction.allCases.indices.contains(Int(id) - 1) {
+            self.init(ShortcutAction.allCases[Int(id) - 1])
+        } else {
+            return nil
         }
     }
 }
@@ -38,13 +32,13 @@ final class GlobalHotkeyManager {
     private static let logger = Logger(subsystem: "com.pastability.app", category: "Hotkeys")
     private var hotKeyRefs: [EventHotKeyRef] = []
     private var eventHandlerRef: EventHandlerRef?
-    private let onTrigger: @MainActor (HotkeyAction) -> Void
+    private let onTrigger: @MainActor (HotkeyPress) -> Void
 
-    init(onTrigger: @escaping @MainActor (HotkeyAction) -> Void) {
+    init(onTrigger: @escaping @MainActor (HotkeyPress) -> Void) {
         self.onTrigger = onTrigger
     }
 
-    func registerDefaults(quickPaste: Bool) {
+    func register(_ shortcuts: ShortcutMap, quickPaste: Bool) {
         unregisterAll()
 
         var eventType = EventTypeSpec(
@@ -67,12 +61,12 @@ final class GlobalHotkeyManager {
                     nil,
                     &hotKeyID
                 )
-                guard err == noErr, let action = HotkeyAction(id: hotKeyID.id) else {
+                guard err == noErr, let press = HotkeyPress(id: hotKeyID.id) else {
                     return noErr
                 }
                 let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(userData).takeUnretainedValue()
                 Task { @MainActor in
-                    manager.onTrigger(action)
+                    manager.onTrigger(press)
                 }
                 return noErr
             },
@@ -87,27 +81,23 @@ final class GlobalHotkeyManager {
             return
         }
 
-        let ctrlCmd = UInt32(controlKey | cmdKey)
-        register(keyCode: UInt32(kVK_ANSI_V), modifiers: ctrlCmd, action: .toggleHistory)
-        register(keyCode: UInt32(kVK_ANSI_T), modifiers: ctrlCmd, action: .captureOCR)
-        register(keyCode: UInt32(kVK_ANSI_N), modifiers: ctrlCmd, action: .toggleNotch)
-        register(keyCode: UInt32(kVK_ANSI_B), modifiers: ctrlCmd, action: .pasteNextQueued)
-        register(keyCode: UInt32(kVK_ANSI_G), modifiers: ctrlCmd, action: .toggleStudio)
-        if quickPaste {
-            let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
-            for (index, key) in digits.enumerated() {
-                register(keyCode: UInt32(key), modifiers: ctrlCmd, action: .quickPaste(index + 1))
+        for action in ShortcutAction.allCases {
+            guard let combo = shortcuts[action] else { continue }
+            if action != .quickPaste {
+                register(combo.keyCode, combo.modifiers, HotkeyPress(action))
+            } else if quickPaste {
+                for (index, key) in ShortcutMap.digitKeys.enumerated() { register(key, combo.modifiers, HotkeyPress(.quickPaste, number: index + 1)) }
             }
         }
     }
 
-    private func register(keyCode: UInt32, modifiers: UInt32, action: HotkeyAction) {
+    private func register(_ keyCode: UInt16, _ modifiers: KeyModifiers, _ press: HotkeyPress) {
         let signature: OSType = 0x5053_5442 // 'PSTB'
-        let hotKeyID = EventHotKeyID(signature: signature, id: action.id)
+        let hotKeyID = EventHotKeyID(signature: signature, id: press.id)
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            keyCode,
-            modifiers,
+            UInt32(keyCode),
+            modifiers.carbon,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
@@ -116,7 +106,7 @@ final class GlobalHotkeyManager {
         if status == noErr, let ref {
             hotKeyRefs.append(ref)
         } else {
-            Self.logger.warning("Could not register hotkey \(action.id): status \(status)")
+            Self.logger.warning("Could not register hotkey \(press.id): status \(status)")
         }
     }
 

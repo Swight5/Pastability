@@ -4,6 +4,7 @@ import SwiftUI
 private final class KeyableGalleryWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    override func keyDown(with event: NSEvent) { super.keyDown(with: event.withoutShiftOnReturn) }
 }
 
 final class HistoryPanelController {

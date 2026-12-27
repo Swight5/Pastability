@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The standard Mac settings window: one toolbar icon per pane.
 final class SettingsTabController: NSTabViewController {
-    static let paneSize = NSSize(width: 540, height: 560)
+    static let paneSize = NSSize(width: 720, height: 640)
     private let controller: PastabilityController
 
     init(controller: PastabilityController) {
@@ -43,6 +43,8 @@ struct SettingsPane: View {
         Group {
             switch tab {
             case .general: GeneralSettings(controller: controller)
+            case .look: LookSettings(controller: controller)
+            case .keyboard: KeyboardSettings(controller: controller)
             case .capture: CaptureSettings(controller: controller)
             case .privacy: PrivacySettings(controller: controller)
             case .plan: PlanSettings(controller: controller)
@@ -67,6 +69,11 @@ extension PastabilityController {
 
 private struct GeneralSettings: View {
     let controller: PastabilityController
+
+    private var quickPasteTitle: String {
+        let held = controller.settings.shortcuts[.quickPaste]?.modifiers.symbols
+        return held.map { "Paste a recent clip with \($0)1 to \($0)9" } ?? "Paste recent clips by number"
+    }
 
     var body: some View {
         Form {
@@ -107,19 +114,24 @@ private struct GeneralSettings: View {
             } footer: {
                 SettingsNote("Pinned clips are always kept.")
             }
-            Section("Shortcuts that work everywhere") {
-                LabeledContent("Open or close the shelf", value: "⌃⌘V")
-                LabeledContent("Open or close the studio", value: "⌃⌘G")
-                LabeledContent("Copy text from the screen", value: "⌃⌘T")
-                LabeledContent("Paste next in the queue", value: "⌃⌘B")
-                Toggle("Paste a recent clip with ⌃⌘1 to ⌃⌘9", isOn: controller.setting(\.quickPasteEnabled))
+            Section {
+                Toggle(quickPasteTitle, isOn: controller.setting(\.quickPasteEnabled))
+                HStack {
+                    Button("Change Shortcuts…") {
+                        controller.settingsTab = .keyboard
+                        controller.onOpenPreferences?()
+                    }
+                    Button("Take the Quiz Again") { controller.onOpenQuiz?() }
+                }
+            } footer: {
+                SettingsNote("The quiz asks what you use Pastability for and sets up galleries, order and colors to match.")
             }
         }
         .formStyle(.grouped)
     }
 }
 
-private struct SettingsNote: View {
+struct SettingsNote: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -267,6 +279,11 @@ private struct AboutSettings: View {
             Text("Pastability").font(.system(size: 26, weight: .heavy, design: .rounded))
             Text(version).foregroundStyle(.secondary).textSelection(.enabled)
             Text("Everything you copy, kept on your Mac.").padding(.top, 10)
+            HStack(spacing: 18) {
+                Link("Website", destination: URL(string: "https://pastability-app.vercel.app")!)
+                Link("Star it on GitHub", destination: URL(string: "https://github.com/Swight5/Pastability")!)
+            }
+            .padding(.top, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

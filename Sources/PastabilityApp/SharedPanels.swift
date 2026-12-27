@@ -45,6 +45,22 @@ enum TextFocus {
     }
 }
 
+/// ↩ pastes, and ⇧↩ pastes without formatting. One button does both, and asks here which it was.
+enum ReturnKey {
+    static var wantsPlainText: Bool { NSApp.currentEvent.map { $0.type == .keyDown && $0.modifierFlags.contains(.shift) } ?? false }
+}
+
+extension NSEvent {
+    /// macOS brings ↩ to a window's button for it, but ⇧↩ to none. A window that passes ⇧↩ on as a plain ↩ gets the same button for both.
+    var withoutShiftOnReturn: NSEvent {
+        guard type == .keyDown, keyCode == 36 || keyCode == 76, modifierFlags.contains(.shift) else { return self }
+        return NSEvent.keyEvent(
+            with: type, location: locationInWindow, modifierFlags: modifierFlags.subtracting(.shift), timestamp: timestamp, windowNumber: windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: isARepeat, keyCode: keyCode
+        ) ?? self
+    }
+}
+
 /// The shortcuts the island and the studio have in common.
 struct ClipKeyCommands: View {
     let controller: PastabilityController
@@ -67,17 +83,29 @@ struct ClipKeyCommands: View {
                 Button("") { move(-1) }.keyboardShortcut(.upArrow, modifiers: [])
                 Button("") { move(1) }.keyboardShortcut(.downArrow, modifiers: [])
             }
-            Button("") { if !TextFocus.copied(), let active { controller.copyBackItem(active) } }
-                .keyboardShortcut("c", modifiers: .command)
-            Button("") { if let active { controller.pasteItem(active, plainTextOnly: true) } }
-                .keyboardShortcut(.return, modifiers: .shift)
-            Button("") { if active != nil { onTransform() } }
-                .keyboardShortcut("k", modifiers: .command)
-            Button("") { if let active { withAnimation(reduceMotion ? nil : Motion.glide) { controller.togglePin(active) } } }
-                .keyboardShortcut("p", modifiers: .command)
             Button("") {
-                if !TextFocus.deletedToLineStart(), let active {
-                    withAnimation(reduceMotion ? nil : Motion.glide) { controller.deleteItem(active) }
+                if TextFocus.copied() { return }
+                if onColors { controller.copyPickedColor() } else if let active { controller.copyBackItem(active) }
+            }
+            .keyboardShortcut("c", modifiers: .command)
+            Button("") { if !onColors, active != nil { onTransform() } }
+                .keyboardShortcut("k", modifiers: .command)
+            Button("") {
+                withAnimation(reduceMotion ? nil : Motion.glide) {
+                    if !onColors {
+                        if let active { controller.togglePin(active) }
+                    } else if controller.wall.side == .wall, let number = controller.wall.selected {
+                        controller.dropPin(on: number, surface: isShelf ? .island : .studio)
+                    }
+                }
+            }
+            .keyboardShortcut("p", modifiers: .command)
+            Button("") {
+                if TextFocus.deletedToLineStart() { return }
+                withAnimation(reduceMotion ? nil : Motion.glide) {
+                    if onColors {
+                        if let pin = controller.pickedColor?.pin { controller.deletePin(pin) }
+                    } else if let active { controller.deleteItem(active) }
                 }
             }
             .keyboardShortcut(.delete, modifiers: .command)
@@ -92,8 +120,12 @@ struct ClipKeyCommands: View {
         }
     }
 
+    /// The color wall is in front, so the keys are about colors.
+    private var onColors: Bool { isShelf ? controller.showsColorWall : (controller.gallery == .kind(.color) && controller.wall.side != .copied) }
+
     private func move(_ delta: Int) {
         withAnimation(reduceMotion ? nil : Motion.glide) {
+            if onColors { return controller.stepColor(rows: delta) }
             if isShelf { controller.moveShelf(by: delta) } else { controller.moveSelection(by: delta, in: matches()) }
         }
     }
@@ -116,6 +148,7 @@ struct SnippetList: View {
                 }
                 if snippets.isEmpty && !controller.showingNewSnippetComposer {
                     EmptyNote(
+                        doodle: .scissors,
                         title: controller.searchQuery.isEmpty ? "No snippets yet" : "No snippets match “\(controller.searchQuery)”",
                         message: "Save text you type often, then paste it from here."
                     ) {
@@ -253,28 +286,22 @@ struct WorkspaceComposer: View {
     @Environment(\.slipTone) private var tone
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let colors = [("Blue", "#2473D8"), ("Orange", "#E87E24"), ("Red", "#C9372C"), ("Green", "#2EC47A")]
+    static let inks = [
+        ("Blue", "#2473D8"), ("Sky", "#3FA7D6"), ("Green", "#2EC47A"), ("Yellow", "#F2B632"), ("Orange", "#E87E24"), ("Red", "#C9372C"), ("Pink", "#FF6FA5"), ("Violet", "#8A63D2"), ("Brown", "#A8703F")
+    ]
 
     var body: some View {
         ComposerCard(title: "New Gallery") {
-            TextField("Name", text: $controller.newWorkspaceName).fieldBox().focused($focused).onSubmit(save)
-            HStack(spacing: 6) {
-                ForEach(colors, id: \.1) { name, hex in
-                    let isOn = controller.newWorkspaceColorHex == hex
-                    Button { controller.newWorkspaceColorHex = hex } label: {
-                        Circle()
-                            .fill(Color.workspace(hex))
-                            .frame(width: 16, height: 16)
-                            .overlay { if isOn { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white) } }
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                preview
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Name", text: $controller.newWorkspaceName).fieldBox().focused($focused).onSubmit(save)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 22, maximum: 26), spacing: 3)], alignment: .leading, spacing: 3) {
+                        ForEach(Self.inks, id: \.1) { name, hex in ink(name, hex) }
                     }
-                    .buttonStyle(DipButtonStyle(depth: 0.8))
-                    .help(name)
-                    .accessibilityLabel(name)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
+            StickerPicker(selection: $controller.newWorkspaceSticker)
             ComposerButtons(
                 saveTitle: "Add Gallery",
                 canSave: !controller.newWorkspaceName.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -284,9 +311,32 @@ struct WorkspaceComposer: View {
         .onAppear { focused = true }
     }
 
+    private var preview: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.workspace(controller.newWorkspaceColorHex)).offset(x: 3, y: 3)
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.paper)
+            DoodleView(doodle: controller.newWorkspaceSticker, size: 44, edge: false, isLively: true)
+        }
+        .frame(width: 64, height: 64)
+    }
+
+    private func ink(_ name: String, _ hex: String) -> some View {
+        let isOn = controller.newWorkspaceColorHex == hex
+        return Button { controller.newWorkspaceColorHex = hex } label: {
+            Circle().fill(Color.workspace(hex)).frame(width: 16, height: 16)
+                .overlay { if isOn { Circle().strokeBorder(Brand.paper, lineWidth: 2).frame(width: 22, height: 22) } }
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(DipButtonStyle(depth: 0.8))
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
     private func save() {
         let count = controller.workspaces.count
-        controller.createWorkspace(name: controller.newWorkspaceName, accentHex: controller.newWorkspaceColorHex)
+        controller.createWorkspace(name: controller.newWorkspaceName, accentHex: controller.newWorkspaceColorHex, sticker: controller.newWorkspaceSticker.rawValue)
         guard controller.workspaces.count > count else { return }
         controller.newWorkspaceName = ""
         close()
@@ -294,6 +344,42 @@ struct WorkspaceComposer: View {
 
     private func close() {
         withAnimation(reduceMotion ? nil : Motion.glide) { controller.showingNewWorkspaceComposer = false }
+    }
+}
+
+/// All stickers on one sheet.
+struct StickerPicker: View {
+    @Binding var selection: Doodle
+
+    var body: some View {
+        let size: CGFloat = 30
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: size, maximum: size + 4), spacing: 2)], spacing: 2) {
+            ForEach(Doodle.choices, id: \.self) { doodle in
+                StickerChoice(doodle: doodle, size: size, isOn: doodle == selection) { selection = doodle }
+            }
+        }
+    }
+}
+
+private struct StickerChoice: View {
+    let doodle: Doodle
+    let size: CGFloat
+    let isOn: Bool
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            PerkyDoodle(doodle: doodle, size: size - 7, edge: !isOn, isOn: isOn, isHovered: hover.isOn)
+                .frame(width: size, height: size)
+                .background(isOn ? Brand.paper : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(DipButtonStyle(depth: 0.85))
+        .onHover { hover.isOn = $0 }
+        .help(doodle.title)
+        .accessibilityLabel(doodle.title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -395,7 +481,7 @@ struct FloatingTray: View {
             Spacer(minLength: 8)
             Button("Paste Next") { withAnimation(anim) { controller.pasteNextFromQueue() } }
                 .buttonStyle(.slip(.primary, size: .small))
-                .help("Paste the next clip in the queue (⌃⌘B)")
+                .help(controller.tip("Paste the next clip in the queue", .pasteNext))
             SlipIconButton(symbol: "xmark", label: "Clear Queue") { withAnimation(anim) { controller.clearQueue() } }
         }
     }
@@ -418,12 +504,28 @@ struct FloatingTray: View {
 // MARK: - Empty and menu pieces
 
 struct EmptyNote<Actions: View>: View {
+    var doodle: Doodle?
     let title: String
     let message: String
     @ViewBuilder let actions: Actions
     @Environment(\.slipTone) private var tone
 
     var body: some View {
+        if let doodle, Theme.shared.look.icons != .none {
+            // Without room for the sticker, the words are enough.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 9) {
+                    DoodleView(doodle: doodle, size: 50, isLively: true)
+                    words
+                }
+                words
+            }
+        } else {
+            words
+        }
+    }
+
+    private var words: some View {
         VStack(spacing: 6) {
             Text(title).font(.system(size: 16, weight: .heavy)).foregroundStyle(tone.text)
             Text(message).font(.system(size: 12.5)).foregroundStyle(tone.secondary)
@@ -440,25 +542,25 @@ struct NoClipsNote: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A gallery with nothing in it yet, as opposed to a search that found nothing.
-    private var emptyGallery: (title: String, message: String)? {
+    private var emptyGallery: (doodle: Doodle, title: String, message: String)? {
         guard controller.searchQuery.isEmpty, controller.dateRange == .allTime, controller.activeTagFilter == nil else { return nil }
         switch controller.gallery {
-        case .pinned: return ("Nothing pinned yet", "Pin a clip and it stays here, however old it gets.")
-        case .mine: return ("“\(controller.activeWorkspace?.name ?? "This gallery")” is empty", "Copy something while it’s open, or right-click a clip and choose Move to Gallery.")
+        case .pinned: return (.pin, "Nothing pinned yet", "Pin a clip and it stays here, however old it gets.")
+        case .mine: return (controller.allGalleries.first { $0.id == controller.gallery }?.doodle ?? .folder, "“\(controller.activeWorkspace?.name ?? "This gallery")” is empty", "Copy something while it’s open, or right-click a clip and choose Move to Gallery.")
         default: return nil
         }
     }
 
     var body: some View {
         if let emptyGallery {
-            EmptyNote(title: emptyGallery.title, message: emptyGallery.message) { EmptyView() }
+            EmptyNote(doodle: emptyGallery.doodle, title: emptyGallery.title, message: emptyGallery.message) { EmptyView() }
         } else if controller.isFiltering {
-            EmptyNote(title: "No clips match", message: "Try another word, or show everything.") {
+            EmptyNote(doodle: .magnifier, title: "No clips match", message: "Try another word, or show everything.") {
                 Button("Show All Clips") { withAnimation(reduceMotion ? nil : Motion.glide) { controller.resetFilters() } }
                     .buttonStyle(.slip(.primary))
             }
         } else {
-            EmptyNote(title: "Copy something to begin", message: "Text, links, images, colors and files you copy show up here.") { EmptyView() }
+            EmptyNote(doodle: .stack, title: "Copy something to begin", message: "Text, links, images, colors and files you copy show up here.") { EmptyView() }
         }
     }
 }

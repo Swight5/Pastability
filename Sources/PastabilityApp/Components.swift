@@ -80,7 +80,7 @@ private struct SlipButtonBody: View {
 
     private var foreground: Color {
         switch role {
-        case .primary: Brand.ink
+        case .primary: Brand.onOrange
         case .secondary: tone.text
         case .danger: isLit ? .white : tone.danger
         }

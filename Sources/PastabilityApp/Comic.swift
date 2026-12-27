@@ -44,14 +44,13 @@ nonisolated struct BurstShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        let outer = min(rect.width, rect.height) / 2
         // Uneven spikes, repeated so that the outline stays balanced.
         let reach: [CGFloat] = [1, 0.86, 0.95, 0.82]
         var path = Path()
         for step in 0..<(points * 2) {
-            let radius = step.isMultiple(of: 2) ? outer * reach[(step / 2) % reach.count] : outer * 0.66
+            let radius = step.isMultiple(of: 2) ? reach[(step / 2) % reach.count] : 0.66
             let angle = CGFloat(step) * .pi / CGFloat(points) - .pi / 2
-            let point = CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
+            let point = CGPoint(x: center.x + cos(angle) * radius * rect.width / 2, y: center.y + sin(angle) * radius * rect.height / 2)
             if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         path.closeSubpath()
@@ -59,19 +58,135 @@ nonisolated struct BurstShape: Shape {
     }
 }
 
-/// Pops over a card when it has been copied.
+/// Pops over a card when it has been copied: a sound effect, or a check mark for a quiet shelf.
 struct CopiedBurst: View {
     var size: CGFloat = 74
+    /// Picks the word, so it stays the same while it shows.
+    var seed: Int?
+
+    private static let words = ["SNAG!", "YOINK!", "GOT IT!", "SNIP!", "MINE!", "KA-CHING!"]
 
     var body: some View {
+        let word = seed.map { Self.words[abs($0) % Self.words.count] }
+        let shape = BurstShape(points: word == nil ? 12 : 14)
         ZStack {
-            BurstShape().fill(Brand.cobalt).offset(x: -3, y: -2.5)
-            BurstShape().stroke(Brand.ink, style: StrokeStyle(lineWidth: 5, lineJoin: .round))
-            BurstShape().fill(Brand.orange)
-            Image(systemName: "checkmark").font(.system(size: size * 0.29, weight: .black)).foregroundStyle(Brand.ink)
+            shape.fill(Brand.cobalt).offset(x: -4, y: -3)
+            shape.stroke(Brand.ink, style: StrokeStyle(lineWidth: 5, lineJoin: .round))
+            shape.fill(Brand.orange)
+            Halftone(color: Brand.paper.opacity(0.5), spacing: 7, largest: 2.4).clipShape(shape)
+            if let word {
+                ComicWord(text: word, size: size * (word.count > 7 ? 0.21 : 0.27))
+            } else {
+                Image(systemName: "checkmark").font(.system(size: size * 0.29, weight: .black)).foregroundStyle(Brand.onOrange)
+            }
         }
-        .frame(width: size, height: size)
+        .frame(width: word == nil ? size : size * 1.72, height: size * (word == nil ? 1 : 1.12))
         .rotationEffect(.degrees(-8))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Hand lettering for sound effects: slanted, heavy and ringed with ink.
+struct ComicWord: View {
+    let text: String
+    var size: CGFloat = 22
+    var color: Color?
+
+    var body: some View {
+        let letters = Text(text).font(.system(size: size, weight: .black, design: .rounded)).fixedSize()
+        ZStack {
+            ForEach(0..<8, id: \.self) { step in
+                letters.foregroundStyle(Brand.ink)
+                    .offset(x: cos(Double(step) * .pi / 4) * size * 0.085, y: sin(Double(step) * .pi / 4) * size * 0.085)
+            }
+            letters.foregroundStyle(color ?? Brand.paper)
+        }
+        .transformEffect(CGAffineTransform(a: 1, b: 0, c: -0.16, d: 1, tx: size * 0.08, ty: 0))
+        .accessibilityHidden(true)
+    }
+}
+
+/// Lines that rush out from the middle, as when something bursts open.
+nonisolated struct ActionLines: Shape {
+    /// 0 to 1: from the middle out past the edges.
+    var progress: CGFloat
+    var count = 34
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard progress > 0.001, progress < 0.999 else { return path }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        for line in 0..<count {
+            // Uneven spacing, the same every time.
+            let wobble = CGFloat((line * 37) % 19) / 19
+            let angle = (CGFloat(line) + wobble * 0.7) / CGFloat(count) * 2 * .pi
+            let start = (0.3 + wobble * 0.12) * (0.55 + progress), end = min(start + 0.55 * (1 - progress) + 0.05, 1.5)
+            let width = (0.008 + 0.012 * wobble) * (1 - progress)
+            func point(_ reach: CGFloat, _ turn: CGFloat) -> CGPoint {
+                CGPoint(x: center.x + cos(angle + turn) * reach * rect.width * 0.62, y: center.y + sin(angle + turn) * reach * rect.height * 0.95)
+            }
+            path.move(to: point(start, 0))
+            path.addLine(to: point(end, -width))
+            path.addLine(to: point(end, width))
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+private final class LineBurst: ObservableObject { @Published var progress: CGFloat = 0 }
+
+/// Plays the action lines once when it appears.
+struct ActionBurst: View {
+    let color: Color
+    @StateObject private var burst = LineBurst()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ActionLines(progress: burst.progress)
+            .fill(color)
+            .opacity(Double(1 - burst.progress) * 0.9)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                guard !reduceMotion, Theme.shared.look.bursts else { return }
+                withAnimation(.easeOut(duration: 0.55 / Theme.shared.look.speed)) { burst.progress = 1 }
+            }
+    }
+}
+
+/// Comic dots rising from the foot of the shelf, in the color of the open gallery.
+struct ShelfPrint: View {
+    let color: Color
+    let strength: Double
+
+    var body: some View {
+        Canvas { context, size in
+            guard strength > 0.01, size.width > 0, size.height > 60 else { return }
+            let spacing: CGFloat = 9
+            var path = Path()
+            var y = size.height + 2, row = 0
+            while y > 40 {
+                let rise = (size.height - y) / (size.height - 40)
+                var x: CGFloat = row.isMultiple(of: 2) ? 0 : spacing / 2
+                while x < size.width + spacing {
+                    // Heavier in the corners, so the card in the middle keeps its room.
+                    let side = abs(x / size.width - 0.5) * 2
+                    let radius = 3.9 * (0.2 + 0.8 * side * side) * max(0, 1 - rise * 1.5) * strength
+                    if radius > 0.3 { path.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)) }
+                    x += spacing
+                }
+                y -= spacing / 2
+                row += 1
+            }
+            context.fill(path, with: .color(color.opacity(0.62)))
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -82,7 +197,7 @@ struct ClipboardDash: View {
     @Environment(\.slipTone) private var tone
     var body: some View {
         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-            .fill(tone.isPaper ? Brand.crimson : Color(hex: 0xE5493D))
+            .fill(tone.isPaper ? Brand.crimson : Theme.shared.dashOnInk)
             .frame(width: 13, height: 6)
             .overlay { if tone.isPaper { RoundedRectangle(cornerRadius: 2.5, style: .continuous).stroke(Brand.ink, lineWidth: 1.5) } }
             .accessibilityHidden(true)
@@ -105,12 +220,12 @@ struct SlipBackground: View {
             front.fill(Brand.cobalt)
                 .offset(x: -4 * copyOffset, y: -4 * copyOffset)
                 .opacity(copyOffset > 0.01 ? 1 : 0)
-            front.stroke(Brand.ink, lineWidth: 4).opacity(copyOffset > 0.01 ? 1 : 0)
+            front.stroke(Brand.ink, lineWidth: Brand.outline * 1.6).opacity(copyOffset > 0.01 ? 1 : 0)
             front.fill(fill ?? tone.surface)
             if !tone.isPaper { front.stroke(tone.hairline, lineWidth: 1) }
             SlipFlap(radius: radius, fold: fold, peel: peel).fill(Brand.orange)
             SlipFlap(radius: radius, fold: fold, peel: peel)
-                .stroke(Brand.ink, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                .stroke(Brand.ink, style: StrokeStyle(lineWidth: Brand.outline * 0.8, lineJoin: .round))
         }
     }
 }
@@ -161,6 +276,7 @@ nonisolated struct ComicPanel: Shape {
     var slantsLeft: Bool
     var slantsRight: Bool
     var slant: CGFloat = 18
+    var radius: CGFloat = 11
 
     func path(in rect: CGRect) -> Path {
         let corners = [
@@ -172,7 +288,7 @@ nonisolated struct ComicPanel: Shape {
         var path = Path()
         path.move(to: CGPoint(x: (corners[0].x + corners[1].x) / 2, y: rect.minY))
         for index in 1...4 {
-            path.addArc(tangent1End: corners[index % 4], tangent2End: corners[(index + 1) % 4], radius: 11)
+            path.addArc(tangent1End: corners[index % 4], tangent2End: corners[(index + 1) % 4], radius: radius)
         }
         path.closeSubpath()
         return path

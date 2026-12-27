@@ -157,6 +157,8 @@ struct SourceIcon: View {
         Group {
             if let icon = controller.appIcon(for: item.sourceBundleID) {
                 Image(nsImage: icon).resizable()
+            } else if Theme.shared.look.icons == .stickers {
+                DoodleView(doodle: item.kind.doodle, size: size * 1.15, edge: !tone.isPaper)
             } else {
                 Image(systemName: item.kind.symbolName)
                     .font(.system(size: size * 0.75, weight: .medium))

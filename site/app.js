@@ -2,6 +2,11 @@
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+// Which app you'd download, and which shortcuts to show. Phones see the Mac's.
+const told = navigator.userAgentData?.platform || navigator.platform || '';
+const system = /^win/i.test(told) ? 'windows' : /^linux|^chrome ?os/i.test(told) && !/android/i.test(navigator.userAgent) ? 'linux' : 'mac';
+document.documentElement.classList.toggle('pc', system !== 'mac');
+const quick = (n) => n > 0 && n < 10 ? (system === 'mac' ? '⌃⌘' : 'Alt ⇧ ') + n : '';
 
 /* Sample clips. All made up. ------------------------------------------- */
 
@@ -23,7 +28,7 @@ const clips = [
   { id: 'menus', kind: 'text', mine: true, app: app.mail, age: '6m', name: 'Text, The new menus arrive on Thursday', copy: 'The new menus arrive on Thursday. Could you check the prices before we print all 200?', html: text('The new menus arrive on Thursday. Could you check the prices before we print all 200?') },
   { id: 'supplier', kind: 'link', app: app.web, age: '24m', name: 'Link, example.com', copy: 'https://example.com/noodles/thick-cut', html: link('example.com', '/noodles/thick-cut') },
   { id: 'bowl', kind: 'image', mine: true, app: app.draw, age: '40m', name: 'Image, a bowl of noodles', image: bowl, html: picture(bowl) },
-  { id: 'css', kind: 'code', mine: true, app: app.code, age: '54m', name: 'Code, CSS for the menu', copy: '.menu {\n  columns: 2;\n  color: #141312;\n  /* Keep prices together */\n  break-inside: avoid;\n}', html: code('CSS', '<span class="k">.menu</span> {\n  <span class="v">columns</span>: 2;\n  <span class="v">color</span>: #141312;\n  <span class="c">/* Keep prices together */</span>\n  <span class="v">break-inside</span>: avoid;\n}') },
+  { id: 'css', kind: 'code', mine: true, app: app.code, age: '54m', name: 'Code, CSS for the menu', copy: '.menu {\n  columns: 2;\n  color: #141312;\n  /* Prices stay put */\n  break-inside: avoid;\n}', html: code('CSS', '<span class="k">.menu</span> {\n  <span class="v">columns</span>: 2;\n  <span class="v">color</span>: #141312;\n  <span class="c">/* Prices stay put */</span>\n  <span class="v">break-inside</span>: avoid;\n}') },
   { id: 'orange', kind: 'color', mine: true, app: app.draw, age: '1h', tint: '#E87E24', on: '#141312', name: 'Color, orange', copy: '#E87E24', html: color('#E87E24', 'rgb(232, 126, 36)') },
   { id: 'draft', kind: 'file', mine: true, app: app.finder, age: '2h', name: 'File, Menu draft.pdf', copy: 'Menu draft.pdf', isFile: true, html: file('Menu draft.pdf', '2.1 MB') },
   { id: 'shopping', kind: 'text', app: app.notes, age: 'Yesterday', name: 'Text, shopping list', copy: 'Spring onions\nEggs, two trays\nThe thick noodles\nMore paper bags', html: text('Spring onions\nEggs, two trays\nThe thick noodles\nMore paper bags') },
@@ -38,7 +43,7 @@ function card(clip, key) {
   const el = document.createElement('div');
   el.className = 'card' + (clip.tint ? ' tint' : '');
   if (clip.tint) { el.style.setProperty('--tint', clip.tint); el.style.setProperty('--on', clip.on); }
-  el.innerHTML = `<div class="face">${clip.html}<div class="foot-row"><i style="--app:${clip.app}"></i><b>${clip.age}</b><span>${key ? '⌃⌘' + key : ''}</span></div>${clip.pinned ? '<span class="pin"></span>' : ''}</div>`;
+  el.innerHTML = `<div class="face">${clip.html}<div class="foot-row"><i style="--app:${clip.app}"></i><b>${clip.age}</b><span>${quick(key)}</span></div>${clip.pinned ? '<span class="pin"></span>' : ''}</div>`;
   return el;
 }
 
@@ -46,8 +51,8 @@ function card(clip, key) {
 
 /** A row of cards with a large one in the middle. Same sizes and spring as the Mac app. */
 class Stage {
-  constructor(el, { side = 0.56, reach = 2, gap = 12, onArrive = () => {} } = {}) {
-    Object.assign(this, { el, side, reach, gap, onArrive, cards: [], pos: 0, index: 0, speed: 0, spread: 1, frame: 0 });
+  constructor(el, { side = 0.56, reach = 2, gap = 12, turn = 0, lean = 0, onArrive = () => {} } = {}) {
+    Object.assign(this, { el, side, reach, gap, turn, lean, onArrive, cards: [], pos: 0, index: 0, speed: 0, spread: 1, frame: 0 });
     new ResizeObserver(() => { this.measure(); this.draw(); }).observe(el);
   }
 
@@ -113,15 +118,57 @@ class Stage {
   }
 
   draw() {
-    const { side, reach, width, pitch } = this;
+    const { side, reach, width, pitch, turn, lean } = this;
     this.cards.forEach((c, i) => {
       const d = i - this.pos, far = Math.min(Math.abs(d), reach), near = clamp(d, -reach, reach);
       const scale = side + (1 - side) * (1 + Math.cos(Math.PI * far / reach)) / 2;
       const shift = width * (1 - side) / 2 * (near + reach / Math.PI * Math.sin(Math.PI * near / reach));
-      c.style.transform = `translateX(${((d * pitch + shift) * this.spread).toFixed(2)}px) scale(${scale.toFixed(4)})`;
+      c.style.transform = `translateX(${((d * pitch + shift) * this.spread).toFixed(2)}px) scale(${scale.toFixed(4)})${turn ? ` rotateY(${(-turn * clamp(d, -1, 1)).toFixed(2)}deg)` : ''}${lean ? ` rotate(${(lean * clamp(d, -2, 2)).toFixed(2)}deg)` : ''}`;
       c.style.opacity = (1 - 0.72 * clamp((Math.abs(d) - 0.7) / 2.3, 0, 1)).toFixed(3);
       c.style.zIndex = 100 - Math.round(Math.abs(d) * 10);
     });
+  }
+}
+
+/* Scenes that follow the scroll ------------------------------------------- */
+
+/**
+ * Follows the page's scroll with a little weight, so a mouse wheel's steps come out as one smooth move.
+ * `draw` gets 0 to 1. `lead` starts it early, in screens, while the scene is still rising into view.
+ */
+class Glide {
+  constructor(el, draw, { lead = 0, busy = () => false } = {}) {
+    Object.assign(this, { el, draw, lead, busy, at: -1, frame: 0 });
+    this.wake = this.wake.bind(this);
+    addEventListener('scroll', this.wake, { passive: true });
+    new ResizeObserver(() => { this.measure(); this.wake(); }).observe(document.body);
+    this.measure();
+    this.wake();
+  }
+
+  measure() {
+    this.top = this.el.getBoundingClientRect().top + scrollY;
+    this.room = this.el.offsetHeight - innerHeight;
+  }
+
+  get goal() {
+    const early = this.lead * innerHeight;
+    return clamp((scrollY - this.top + early) / (this.room + early), 0, 1);
+  }
+
+  wake() {
+    if (this.frame) return;
+    let last = 0;
+    const step = (now) => {
+      const dt = last ? Math.min((now - last) / 1000, 0.05) : 1 / 60, goal = this.goal;
+      last = now;
+      this.at = this.at < 0 || calm.matches ? goal : this.at + (goal - this.at) * (1 - Math.exp(-10 * dt));
+      const isDone = Math.abs(goal - this.at) < 0.0002;
+      if (isDone) this.at = goal;
+      this.draw(this.at, dt);
+      this.frame = isDone && !this.busy() ? 0 : requestAnimationFrame(step);
+    };
+    this.frame = requestAnimationFrame(step);
   }
 }
 
@@ -212,6 +259,13 @@ function png(svg) {
   });
 }
 
+function bang(el) {
+  el.querySelector('.burst')?.remove();
+  const b = Object.assign(document.createElement('div'), { className: 'burst', innerHTML: burst });
+  b.onanimationend = () => b.remove();
+  el.append(b);
+}
+
 async function copy(index) {
   const clip = shelf.shown[index];
   if (!clip) return;
@@ -227,16 +281,13 @@ async function copy(index) {
     const old = shelf.shown[i], key = newest.indexOf(old) + 1;
     el.classList.remove('has');
     el.querySelector('.foot-row b').textContent = old.age;
-    el.querySelector('.foot-row span').textContent = key > 0 && key < 10 ? '⌃⌘' + key : '';
+    el.querySelector('.foot-row span').textContent = quick(key);
   }
   shelf.onClipboard = clip.id;
   const el = $('clip-' + clip.id);
   if (el) {
     markCopied(el);
-    el.querySelector('.burst')?.remove();
-    const b = Object.assign(document.createElement('div'), { className: 'burst', innerHTML: burst });
-    b.onanimationend = () => b.remove();
-    el.append(b);
+    bang(el);
   }
   hint.textContent = clip.isFile ? 'Copied its name. The app copies the file itself.' : 'Copied. Now paste it anywhere.';
 }
@@ -301,7 +352,7 @@ const tour = [
   ['orange', 'Colors', 'Copy a color code and the card becomes that color.'],
 ];
 const tourEl = $('tour');
-const tourStage = new Stage($('tour-stage'), { gap: 18, onArrive: (i) => {
+const tourStage = new Stage($('tour-stage'), { gap: 18, turn: 26, onArrive: (i) => {
   [...$('tour-text').children].forEach((p, n) => p.classList.toggle('on', n === i));
   const strip = $('tour-strip'), at = strip.children[i];
   [...strip.children].forEach((b, n) => b.setAttribute('aria-pressed', n === i));
@@ -316,17 +367,13 @@ for (const [i, [, title, line]] of tour.entries()) {
 tourStage.show(tour.map(([id]) => card(clips.find((c) => c.id === id))), 0);
 tourStage.spread = 1;
 
-function tourMoves() {
-  const room = tourEl.offsetHeight - innerHeight;
-  const at = clamp((scrollY - tourEl.offsetTop) / room, 0, 1) * (tour.length - 1);
+new Glide(tourEl, (p) => {
+  const at = p * (tour.length - 1);
   // Each card rests in the middle for a while before the next one takes over.
   const f = clamp((at % 1 - 0.28) / 0.44, 0, 1);
   const pos = Math.floor(at) + f * f * (3 - 2 * f);
   tourStage.hold(calm.matches ? Math.round(pos) : pos);
-}
-addEventListener('scroll', tourMoves, { passive: true });
-addEventListener('resize', tourMoves);
-tourMoves();
+});
 
 /* Dragging a file to the notch ------------------------------------------ */
 
@@ -392,7 +439,7 @@ for (const [id, title, top, below] of [
 ]) {
   const b = document.createElement('button');
   const count = inGallery(id).length;
-  b.type = 'button'; b.className = 'stack';
+  b.type = 'button'; b.className = 'stack'; b.dataset.cursor = 'open';
   b.setAttribute('aria-label', `Open ${title} in the shelf, ${count} ${count === 1 ? 'clip' : 'clips'}`);
   const sheets = below.slice(0, Math.max(count - 1, 0)).map((c, i) => {
     const s = document.createElement('div');
@@ -409,28 +456,3 @@ for (const [id, title, top, below] of [
   b.onclick = () => { scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); openGallery(id); stageEl.focus({ preventScroll: true }); };
   $('stacks').append(b);
 }
-
-/* The logo comes apart ---------------------------------------------------- */
-
-const logo = $('parts-logo');
-new IntersectionObserver(([e]) => logo.classList.toggle('open', e.isIntersecting), { threshold: 0.6 }).observe(logo);
-for (const li of document.querySelectorAll('.jobs li')) {
-  li.onpointerenter = () => { logo.dataset.show = li.dataset.part; };
-  li.onpointerleave = () => { delete logo.dataset.show; };
-}
-
-/* Number keys ------------------------------------------------------------- */
-
-const roll = $('roll');
-function strike(n) {
-  roll.textContent = n;
-  roll.classList.add('down');
-  setTimeout(() => roll.classList.remove('down'), 110);
-}
-addEventListener('keydown', (e) => { if (/^[1-9]$/.test(e.key) && e.target !== search && !e.metaKey) strike(e.key); });
-const once = new IntersectionObserver(([e]) => {
-  if (!e.isIntersecting) return;
-  once.disconnect();
-  if (!calm.matches) for (let n = 2; n <= 9; n++) setTimeout(strike, (n - 1) * 190, n);
-}, { threshold: 1 });
-once.observe(roll);

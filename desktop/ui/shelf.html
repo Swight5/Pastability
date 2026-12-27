@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Pastability shelf</title><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="shelf.css"><link rel="stylesheet" href="wall.css">
+<body>
+<main id="shelf" aria-label="Pastability">
+  <canvas class="dots" id="dots"></canvas>
+  <header>
+    <img src="../ui/logo.svg" alt="" width="24" height="24">
+    <div class="search"><input id="search" class="field" type="text" placeholder="Search" aria-label="Search" autocomplete="off" spellcheck="false"></div>
+    <span class="grow"></span>
+    <button class="icon" id="new" title="New"></button><button class="icon" id="studio" title="Studio"></button><button class="icon" id="more" title="More"></button>
+  </header>
+  <nav id="strip" class="strip" aria-label="Galleries"></nav>
+  <section id="stage" class="stage" role="listbox" aria-label="Clips" tabindex="0"></section>
+  <section id="wall" hidden></section>
+  <section id="form" hidden></section>
+  <p id="nothing" hidden></p>
+  <div id="drop" hidden><span></span><b>Drop it here</b></div>
+  <div id="says" role="status"></div>
+</main>
+<script src="doodles.js"></script><script src="colors-data.js"></script><script type="module" src="shelf.js"></script></body></html>

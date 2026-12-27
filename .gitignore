@@ -8,3 +8,8 @@ dist/
 *.zip
 *.dmg
 *.log
+node_modules/
+desktop/build/
+desktop/packages/
+# The film and its working files. The finished film is attached to the release.
+brag-output/

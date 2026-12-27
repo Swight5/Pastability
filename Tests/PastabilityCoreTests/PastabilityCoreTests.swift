@@ -188,6 +188,100 @@ struct PastabilitySelfTest {
         assertCheck(summary.topSources.map(\.name) == ["Safari", "Mail"], "Ranks source apps")
         assertCheck(summary.mostReused.map(\.title) == ["c", "a"], "Ranks most reused clips")
 
+        // 11. The color wall
+        assertCheck(ColorAtlas.count == 5400 && Set(ColorAtlas.codes).count == 5400, "The wall has 5,400 different colors")
+        assertCheck(ColorAtlas.rows == 75 && ColorAtlas.rooms.last?.rows.upperBound == 75, "The rooms fill the whole wall")
+        assertCheck(ColorAtlas.serial(7) == "PB-0007" && ColorAtlas.color(5400)?.hexString == "#C9372C", "Serials follow the wall, and the logo's red closes it")
+        assertCheck(ColorAtlas.color(0) == nil && ColorAtlas.color(5401) == nil && ColorAtlas.color(column: 72, row: 0) == nil, "Nothing outside the wall")
+        assertCheck((1...5400).allSatisfy { ColorAtlas.nearest(to: ColorAtlas.color($0)!.color).number == $0 }, "Every color finds itself")
+        let orange = ParsedColor(hex: "#E87E24")!
+        assertCheck(ColorAtlas.nearest(to: orange).name == "Pastability Orange", "The logo's orange is on the wall")
+        assertCheck(ColorAtlas.hueName(orange.oklch.hue) == "Orange" && ColorAtlas.hueName(359) == "Rose", "Names hues")
+        assertCheck((1...5400).allSatisfy { !ColorAtlas.name(of: $0).isEmpty }, "Every color has a name")
+        assertCheck(ColorAtlas.matches(for: "PB-0427") == [427] && ColorAtlas.matches(for: "427") == [427], "Finds a serial")
+        assertCheck(ColorAtlas.matches(for: "e87e24") == [ColorAtlas.nearest(to: orange).number] && ColorAtlas.matches(for: "  ") == nil, "Finds the closest match to a code")
+        let teals = ColorAtlas.matches(for: "dusty teal")!
+        assertCheck(teals.count == 42 && teals.allSatisfy { ColorAtlas.name(of: $0).hasSuffix("Dusty Teal") }, "Finds colors by words (\(teals.count))")
+        assertCheck(ColorAtlas.matches(for: "tomato")?.count == 1 && ColorAtlas.matches(for: "zzz") == [], "Finds named colors")
+
+        for hex in ["#E87E24", "#2473D8", "#000000", "#FFFFFF", "#7FFF00", "#123456"] {
+            assertCheck(ParsedColor(hex: hex)!.oklch.color.hexString == hex, "\(hex) survives the trip through OKLCH")
+        }
+        assertCheck(orange.oklchString == "oklch(69.9% 0.161 54.7)", "Writes OKLCH the way CSS reads it: \(orange.oklchString)")
+        let paper = ParsedColor(hex: "#F6F3EC")!, black = ParsedColor(hex: "#000")!
+        assertCheck(orange.contrast(with: paper) < 4.5 && orange.readable(on: paper).contrast(with: paper) >= 4.5, "Darkens a color until it reads on paper")
+        assertCheck(ParsedColor(hex: "#202060")!.readable(on: black).contrast(with: black) >= 4.5, "Lightens a color until it reads on black")
+
+        // 12. Your own colors
+        var mine = ColorCollection()
+        let first = mine.add(hex: "#E87E24", name: "Hot", origin: .screen, sourceAppName: "Safari")
+        let second = mine.add(hex: "#2473D8", name: "Cool", note: "for buttons", origin: .mixed)
+        assertCheck(first.serial == "MY-0001" && second.serial == "MY-0002" && mine.pins.first?.id == second.id, "Pins get serials, newest first")
+        mine.remove(second.id)
+        assertCheck(mine.add(hex: "#111111", name: "Third", origin: .wall).serial == "MY-0003", "A serial is never given out twice")
+        mine.restore(second, at: 1)
+        assertCheck(mine.pins.map(\.number) == [3, 2, 1] && mine.matching("safari").count == 1 && mine.matching("my-0002").count == 1, "Restores and finds pins")
+        try store.saveColors(mine)
+        assertCheck(store.loadColors().pins.map(\.serial) == mine.pins.map(\.serial) && store.loadColors().nextNumber == 4, "Keeps your colors on disk")
+        var other = ColorCollection()
+        other.add(hex: "#ABCDEF", name: "Elsewhere", origin: .mixed)
+        var merged = mine
+        assertCheck(merged.merge(other) == 1 && merged.merge(other) == 0 && Set(merged.pins.map(\.number)).count == 4, "Merging a backup keeps serials apart")
+        assertCheck(ColorPin.suggestedName(for: ParsedColor(hex: "#0A8F86")!).hasSuffix("Teal"), "Suggests a name")
+        let withColors = try store.readBackup(at: store.writeBackup(items: [], colors: mine))
+        assertCheck(withColors.colors?.pins.count == 3, "Backups hold your colors")
+
+        // 13. The look
+        try Data("{\"look\":{\"cardWidth\":9000,\"accentHex\":\"nope\",\"icons\":\"holograms\",\"gap\":4},\"shortcuts\":{\"studio\":null,\"warp\":{\"keyCode\":1,\"modifiers\":9}}}".utf8).write(to: store.settingsFileURL)
+        let odd = store.loadSettings()
+        assertCheck(odd.look.cardWidth == 240 && odd.look.accentHex == "#E87E24" && odd.look.icons == .stickers && odd.look.gap == 4, "Keeps a damaged look inside its limits")
+        assertCheck(odd.shortcuts[.studio] == nil && odd.shortcuts[.shelf] == ShortcutMap.standard[.shelf], "Keeps a shortcut that was turned off, and the usual ones")
+        var look = ShelfLook()
+        look.accentHex = "#000000"
+        look.paperHex = "#101010"
+        assertCheck(ParsedColor(hex: look.tidied.accentHex)!.contrast(with: black) > 3 && ParsedColor(hex: look.tidied.paperHex)!.luminance > 0.7, "Colors that would disappear are lifted")
+        assertCheck(LookPreset.all.allSatisfy { ShelfLook().wearing($0).accentHex == $0.accent && ShelfLook().wearing($0).paperHex == $0.paper }, "Presets fit the limits as they are")
+        assertCheck(ShelfLook().wearing(LookPreset.all[0]) == ShelfLook(), "The original preset is the default look")
+        look.galleryOrder = ["code", "gone", "all"]
+        assertCheck(look.ordered(["all", "pinned", "code"]) == ["code", "all", "pinned"], "Orders galleries and adds new ones at the end")
+        assertCheck(ShelfLook.limits.count == 15, "Every number has limits")
+
+        // 14. Shortcuts
+        var keys = ShortcutMap.standard
+        assertCheck(keys.set(KeyCombo(8, .command), for: .shelf) != .saved, "Refuses ⌘C")
+        assertCheck(keys.set(KeyCombo(0, []), for: .shelf) != .saved && keys.set(KeyCombo(122, []), for: .shelf) == .saved, "Refuses a bare letter, takes F1")
+        assertCheck(keys.set(KeyCombo(12, [.control, .command]), for: .shelf) == .refused("macOS uses that to lock your screen. Try another key."), "Leaves macOS shortcuts alone")
+        assertCheck(keys.set(KeyCombo(5, [.control, .command]), for: .shelf) == .swapped(.studio) && keys[.studio] == KeyCombo(122, []), "Swaps keys that are taken")
+        assertCheck(keys.set(KeyCombo(21, [.control, .command]), for: .pasteNext) == .swapped(.quickPaste) && keys[.quickPaste] == nil, "A number key takes over from 1 to 9")
+        assertCheck(keys.set(KeyCombo(0, [.control, .option]), for: .quickPaste) != .saved && keys.set(KeyCombo(23, [.control, .option]), for: .quickPaste) == .saved, "1 to 9 needs a number")
+        let restoredKeys = try JSONDecoder().decode(ShortcutMap.self, from: JSONEncoder().encode(keys))
+        assertCheck(restoredKeys == keys, "Shortcuts survive saving")
+        let older = try JSONDecoder().decode(ShortcutMap.self, from: Data("{\"shelf\":{\"keyCode\":35,\"modifiers\":9}}".utf8))
+        assertCheck(older[.shelf]?.keyCode == 35 && older[.pickColor] == nil && older[.studio] != nil, "Keys you chose win over ones an update brings")
+        assertCheck(KeyModifiers([.command, .control, .shift]).symbols == "⌃⇧⌘", "Writes modifiers in menu order")
+
+        // 15. The quiz
+        assertCheck(Profile.suggestedOrder(for: [.coding]).first == .code && Profile.suggestedOrder(for: [.design, .coding]).first == .color, "Suggests an order from what you do")
+        assertCheck(Set(Profile.suggestedOrder(for: Profile.Purpose.allCases)) == Set(Profile.kinds), "The order always has every kind")
+        var profile = Profile()
+        profile.purposes = [.design, .coding]
+        profile.order = [.color, .code, .image, .text, .link, .file]
+        profile.colors = ["#8A63D2", "#2EC47A"]
+        profile.energy = .loud
+        profile.opening = .keys
+        let tuned = profile.applied(to: PastabilitySettings())
+        assertCheck(tuned.look.accentHex == "#8A63D2" && tuned.look.copyHex == "#2EC47A" && tuned.look.dashHex == "#C9372C", "Colors follow their priority")
+        assertCheck(tuned.look.galleryOrder.prefix(5) == ["all", "color", "code", "pinned", "image"] && tuned.look.dots == 1 && !tuned.islandAutoExpandOnHover, "The answers shape the shelf")
+        assertCheck(ColorAtlas.hueName(tuned.look.wallHue) == "Violet", "The wall opens at your favorite color")
+        profile.colors = ["#2473D8"]
+        assertCheck(profile.applied(to: PastabilitySettings()).look.copyHex == "#E87E24", "The second color is never the same as the first")
+        let starters = WorkspaceItem.starterWorkspaces
+        let suggested = profile.galleries(replacing: starters + [WorkspaceItem(name: "Wedding")], inUse: [starters[0].id])
+        assertCheck(suggested.map(\.name) == ["Work", "Wedding", "Inspiration", "Dev"], "Replaces only unused starter galleries: \(suggested.map(\.name))")
+        assertCheck(Profile().galleries(replacing: starters, inUse: []) == starters, "No answers, no changes")
+        try store.saveSettings(tuned)
+        assertCheck(store.loadSettings() == tuned, "Settings survive saving")
+
         print("ALL PASTABILITY CORE CHECKS PASSED.")
     }
 

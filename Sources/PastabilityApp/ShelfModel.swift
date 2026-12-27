@@ -19,8 +19,12 @@ struct ShelfLayout: Equatable {
 
     static let ear: CGFloat = 38
     static let tallHeight: CGFloat = 500
-    static let stage = StageGeometry(card: ShelfCard.size)
-    static let stageHeight: CGFloat = ShelfCard.size.height + 12
+    static var stage: StageGeometry {
+        let look = Theme.shared.look
+        return StageGeometry(card: ShelfCard.size, side: look.sideScale, gap: look.gap, lean: look.lean)
+    }
+    /// Leaning cards need a little more room at the foot.
+    static var stageHeight: CGFloat { ShelfCard.size.height + 12 + Theme.shared.look.lean * 2 }
 
     /// Used by snapshots, and until the real screen has been measured.
     static let preview = ShelfLayout(
@@ -39,7 +43,7 @@ enum DropAction: CaseIterable {
 
 /// What fills the shelf instead of the gallery. These need more room, so the shelf grows for them.
 enum ShelfPanel: Equatable {
-    case transform, edit, detail, note, workspace, snippet
+    case transform, edit, detail, note, workspace, snippet, color
 }
 
 extension PastabilityController {
@@ -61,7 +65,13 @@ extension PastabilityController {
         return matches.first { !$0.item.isPinned } ?? matches.last
     }
 
+    /// The Colors gallery is a wall to look around on instead of a row of cards.
+    var showsColorGallery: Bool { !shelfShowsGalleries && gallery == .kind(.color) }
+    /// Keys and Return work on single colors instead of clips.
+    var showsColorWall: Bool { showsColorGallery && wall.side != .copied }
+
     func moveShelf(by delta: Int) {
+        if showsColorWall { return stepColor(columns: delta) }
         if shelfShowsGalleries {
             let stacks = galleries.map(\.id) + [.new]
             guard let index = stacks.firstIndex(of: centeredGallery ?? .all) else { return }
@@ -98,10 +108,12 @@ extension PastabilityController {
         switch shelfPanel {
         case .transform, .edit, .detail: return ShelfLayout.tallHeight
         case .note, .snippet: return 330
-        case .workspace: return 260
+        case .workspace: return 330
+        case .color: return 392
         case nil: break
         }
-        return shelfLayout.barHeight + 40 + ShelfLayout.stageHeight + 12 + shelfTrayHeight
+        if showsColorWall { return ShelfLayout.tallHeight }
+        return shelfLayout.barHeight + 40 + (showsColorGallery ? 36 : 0) + ShelfLayout.stageHeight + 12 + shelfTrayHeight
     }
 
     /// Undo, selection and the paste queue each add a bar under the cards.
@@ -118,6 +130,7 @@ extension PastabilityController {
         if showingQuickNoteComposer { return .note }
         if showingNewWorkspaceComposer { return .workspace }
         if showingNewSnippetComposer { return .snippet }
+        if wall.draft != nil, wall.draftSurface == .island { return .color }
         if shelfDetailOpen { return .detail }
         return nil
     }
@@ -129,6 +142,7 @@ extension PastabilityController {
         case .note: showingQuickNoteComposer = false
         case .workspace: showingNewWorkspaceComposer = false
         case .snippet: showingNewSnippetComposer = false
+        case .color: wall.draft = nil
         case .detail:
             shelfDetailOpen = false
             qrPreviewClipID = nil
