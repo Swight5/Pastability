@@ -2,6 +2,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { doodles, inks } from './doodles.mjs'
 import { columns, hues, named, rooms, shades, wall } from './colors.mjs'
+import { logos, next, secret, svg } from './logos.mjs'
 
 const root = new URL('..', import.meta.url)
 const names = Object.keys(doodles)
@@ -67,4 +68,27 @@ ${lines}
 for (const file of ['desktop/ui/colors-data.js', 'site/colors.js']) writeFileSync(new URL(file, root), `// Made by design/build.mjs from design/colors.mjs. The order is the serial, so never sort or remove a color.
 window.colorAtlasData = ${JSON.stringify({ columns, rooms: rooms.map(({ name, rows }) => ({ name, rows })), hues, shades, named: named.map(color => color.name), hex: packed })}
 `)
+// The logo's outfits. The original stays the file it always was.
+const outfits = Object.entries(logos).filter(([key]) => key !== 'original')
+const wide = art => svg(art).replace('84 84 856 856', '0 0 1024 1024').trim() // with the margin every Mac icon has
+writeFileSync(new URL('Sources/PastabilityApp/LogoArt.swift', root), `// Made by design/build.mjs from design/logos.mjs. Change the drawings there.
+
+nonisolated enum LogoArt {
+    static let outfits: [String: String] = [
+${outfits.map(([key, { art }]) => `        "${key}": ##"${wide(art)}"##`).join(',\n')}
+    ]
+    /// Something under a sheet, awake and asleep.
+    static let awake = ##"${wide(secret.open)}"##
+    static let asleep = ##"${wide(secret.shut)}"##
+}
+`)
+mkdirSync(new URL('logo-kit/outfits/', root), { recursive: true })
+for (const [key, { title, art }] of outfits) {
+  writeFileSync(new URL(`logo-kit/outfits/pastability-${key}.svg`, root), svg(art, `Pastability, ${title}`))
+  writeFileSync(new URL(`desktop/ui/logo-${key}.svg`, root), svg(art))
+  writeFileSync(new URL(`site/logo-${key}.svg`, root), svg(art))
+}
+for (const folder of ['desktop/ui/', 'site/']) for (const [key, art] of Object.entries({ awake: secret.open, asleep: secret.shut })) writeFileSync(new URL(`${folder}secret-${key}.svg`, root), svg(art, 'Not ready yet'))
+mkdirSync(new URL('logo-kit/next/', root), { recursive: true })
+for (const [key, { title, art }] of Object.entries(next)) writeFileSync(new URL(`logo-kit/next/${key}.svg`, root), svg(art, title))
 console.log(`${names.length} stickers, ${wall.length} colors, ${new Set(wall).size} different`)

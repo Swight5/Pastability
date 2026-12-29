@@ -4,7 +4,7 @@
 export const actions = {
   shelf: { title: 'Open or close the shelf', sticker: 'stack', hex: '#F5B667' },
   studio: { title: 'Open or close the studio', sticker: 'eye', hex: '#9CC8FF' },
-  pickColor: { title: 'Drop a color pin', sticker: 'mappin', hex: '#FF9C93' },
+  pickColor: { title: 'Copy a color from the screen', sticker: 'dropper', hex: '#FF9C93' },
   quickPaste: { title: 'Paste a recent clip, 1 to 9', sticker: 'bolt', hex: '#FFD95E' }
 }
 export const anyDigit = '1–9'

@@ -30,3 +30,23 @@ Two stacked archival paper slips with a 45° peeled orange dog-ear corner, cobal
 - **Minimum size:** `16 px` full-color app icon; use the 1-color solid `pastability-mono` mark for `16–18 px` menu-bar / monochrome contexts.
 - **Do not:** Add glossy gradients, stretch disproportionately, or place Craft Orange `#E87E24` directly on white without Archival Ink framing.
 - **Trademark note:** Perform a formal trademark search before commercial distribution (not legal advice).
+
+## Outfits
+
+The logo can be changed in Settings, under Look. Every outfit keeps the folded slip in the same place, so the
+silhouette stays recognizable at 16 pixels. The original stays on the app icon, the website and everything we publish.
+
+| Outfit | File | Story |
+| --- | --- | --- |
+| Night Shift | `outfits/pastability-night.svg` | One window is still lit |
+| Blueprint | `outfits/pastability-blueprint.svg` | The slip before anyone folded it |
+| Sunday Comic | `outfits/pastability-sunday.svg` | Printed a little out of register |
+| Al Dente | `outfits/pastability-noodle.svg` | You were always going to ask about the name |
+| 8-Bit | `outfits/pastability-pixel.svg` | 22 squares across, no curves |
+
+All of them are drawn in `design/logos.mjs` and written out by `node design/build.mjs`.
+
+## Next
+
+Five sketches in `next/`. The captions are all you get: *Somebody's in. It blinks back. Say nothing. Five minutes left.
+There are two of them.*

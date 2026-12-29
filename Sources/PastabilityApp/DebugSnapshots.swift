@@ -16,6 +16,10 @@ enum DebugSnapshots {
             _ = demoController(URL(fileURLWithPath: arguments[flag + 1], isDirectory: true))
             return true
         }
+        if arguments.contains("--check-tab") {
+            checkTab()
+            return true
+        }
         if arguments.contains("--check-wall") {
             checkWall()
             return true
@@ -181,7 +185,8 @@ enum DebugSnapshots {
     /// Passes an event through the app's queue, which makes it the current one, as macOS does before it hands a key to a window.
     static func take(_ event: NSEvent) {
         NSApp.postEvent(event, atStart: true)
-        _ = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true)
+        // Only this kind of event: a mouse that moves meanwhile would be taken instead, and the key would come a second time.
+        _ = NSApp.nextEvent(matching: NSEvent.EventTypeMask(type: event.type), until: .distantPast, inMode: .default, dequeue: true)
     }
 
     /// True when made-up text from these checks got onto a clipboard.
@@ -629,12 +634,13 @@ enum DebugSnapshots {
         shelf("wall") { wall($0) }
         shelf("wall-picked") { wall($0); $0.wall.selected = 1137 }
         shelf("wall-point") { wall($0); $0.wall.point(at: CGPoint(x: 300, y: 130)) }
-        shelf("wall-pin") { wall($0); $0.wall.isHoldingPin = true; $0.wall.point(at: CGPoint(x: 300, y: 170)) }
+        shelf("wall-new") { $0.gallery = .kind(.color); $0.wall.side = .wall; $0.settings.colorFormat = .agent; $0.wall.selected = 1137 }
+        shelf("wall-between") { wall($0); $0.wall.show(ParsedColor(hex: "#12AB9F")!) }
         shelf("wall-close") { wall($0); $0.wall.resize(CGSize(width: 616, height: 306)); $0.wall.fly(to: 1137) }
         shelf("wall-middle") { wall($0); $0.wall.resize(CGSize(width: 616, height: 306)); $0.wall.zoom(by: 3.6, around: CGPoint(x: 200, y: 90)); $0.wall.selected = 445 }
         shelf("wall-search") { wall($0); $0.searchQuery = "dusty teal" }
         shelf("wall-mine") { wall($0, .mine); $0.wall.selectedPin = $0.colors.pins[2].id }
-        shelf("wall-mine-empty") { $0.gallery = .kind(.color); $0.wall.side = .mine }
+        shelf("wall-change") { wall($0, .mine); $0.open(ColorDraft(changing: $0.colors.pins[2]), on: .island) }
         shelf("wall-copied") { wall($0, .copied) }
         shelf("wall-mix") { wall($0); $0.wall.selected = 1137; $0.mixColor(on: .island) }
         shelf("closed", isOpen: false) { _ in }
@@ -642,6 +648,10 @@ enum DebugSnapshots {
         shelf("closed-queue", isOpen: false) { $0.pasteQueue = [$0.items[0].id] }
         shelf("beside", isOpen: false) { beside($0) }
         shelf("beside-news", isOpen: false) { beside($0); $0.setCompleted("Screenshot saved", symbol: "camera.viewfinder") }
+        shelf("beside-queue", isOpen: false) { beside($0); $0.pasteQueue = [$0.items[0].id, $0.items[1].id] }
+        shelf("beside-paused", isOpen: false) { beside($0); $0.isPaused = true }
+        shelf("beside-long", isOpen: false) { beside($0); $0.setCompleted("Added Quarterly report, final version 3.pdf", symbol: "photo.badge.plus") }
+        shelf("closed-long", isOpen: false) { $0.setCompleted("Added Quarterly report, final version 3.pdf", symbol: "photo.badge.plus") }
         HoverState.startsOn = true
         shelf("hover") { _ in }
         shelf("drop-hover") { $0.incomingDrag = IncomingDrag(hasFiles: true) }
@@ -709,10 +719,16 @@ enum DebugSnapshots {
     private static func render(_ view: some View, _ size: CGSize, to url: URL) {
         guard isMine() else { return }
         if let filter = ProcessInfo.processInfo.environment["SNAPSHOT_FILTER"], !url.lastPathComponent.contains(filter) { return }
+        try? bitmap(of: view, size)?.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    /// Draws a view in a window far off the screen.
+    static func bitmap(of view: some View, _ size: CGSize) -> NSBitmapImageRep? {
         let window = NSWindow(
             contentRect: NSRect(origin: CGPoint(x: -4000, y: -4000), size: size),
             styleMask: .borderless, backing: .buffered, defer: false
         )
+        defer { window.close() }
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["SNAPSHOT_LIGHT"] == nil ? .darkAqua : .aqua)
         window.backgroundColor = NSColor(white: 0.32, alpha: 1)
@@ -722,11 +738,9 @@ enum DebugSnapshots {
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         host.layoutSubtreeIfNeeded()
-        if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
-        }
-        window.close()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return bitmap
     }
 
     static func demoController(_ vault: URL) -> PastabilityController {

@@ -10,7 +10,7 @@ const root = $('#shelf'), stageEl = $('#stage'), search = $('#search'), form = $
 let state, page = { clips: [], start: 0, total: 0 }, gallery = 'all', isOpen = false, moves = null, asked = 0
 const look = () => state.settings.look
 const stage = new Stage(stageEl, { onArrive: at => { const el = stage.cards[at]; el ? stageEl.setAttribute('aria-activedescendant', el.id) : stageEl.removeAttribute('aria-activedescendant') } })
-const wall = new Wall(wallEl, { onSize: () => fit(), onBusy: isOn => { formOpen = isOn; busy() } })
+const wall = new Wall(wallEl, { onSize: () => fit(), onBusy: isOn => { if (isOn !== undefined) formOpen = isOn; busy() } })
 const drawDots = dots($('#dots'), () => ({ color: state ? look().accent : '#E87E24', strength: state ? look().dots : 0, largest: 2.9, spacing: 9, reach: 0.62 }))
 
 $('#new').innerHTML = icons.plus; $('#studio').innerHTML = icons.studio; $('#more').innerHTML = icons.more
@@ -308,7 +308,7 @@ $('#strip').addEventListener('wheel', event => { event.preventDefault(); $('#str
 search.addEventListener('input', () => { busy(); gallery === 'color' ? wall.find(search.value) : load() })
 $('#studio').onclick = () => ask('openStudio', gallery === 'color' ? 'colors' : 'clips')
 $('#new').onclick = event => {
-  openMenu([['New Clip…', newNote, { sticker: 'note', key: 'Ctrl+N' }], ['New Gallery…', () => editGallery(), { sticker: 'folder' }], ['Mix a Color…', async () => { await openGallery('color'); wall.mix() }, { sticker: 'brush' }], ['Drop a Color Pin', () => ask('pickColor'), { sticker: 'mappin', key: label(state.settings.keys.pickColor, state.system) }]], event.currentTarget, { onClose: busy })
+  openMenu([['New Clip…', newNote, { sticker: 'note', key: 'Ctrl+N' }], ['New Gallery…', () => editGallery(), { sticker: 'folder' }], ['Mix a Color…', async () => { await openGallery('color'); wall.mix() }, { sticker: 'brush' }], ['Color from the Screen', () => ask('pickColor'), { sticker: 'dropper', key: label(state.settings.keys.pickColor, state.system) }]], event.currentTarget, { onClose: busy })
   busy()
 }
 $('#more').onclick = event => {

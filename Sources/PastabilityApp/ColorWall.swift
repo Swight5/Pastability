@@ -4,7 +4,7 @@ import SwiftUI
 
 // MARK: - Model
 
-/// A color being collected or changed.
+/// A color being mixed, or a saved one being changed.
 struct ColorDraft: Equatable {
     /// Set while changing a color you already have.
     var editing: UUID?
@@ -82,13 +82,13 @@ final class ColorWallModel {
 
     var side = Side.wall
     /// A serial number on the wall.
-    var selected: Int?
+    var selected: Int? { didSet { exact = nil } }
+    /// A color from your screen or the mixer, while `selected` is its closest neighbor on the wall.
+    private(set) var exact: ParsedColor?
     var selectedPin: UUID?
     /// Under the pointer, and where that is.
     private(set) var pointed: Int?
     private(set) var pointer: CGPoint?
-    /// The pin is in your hand: the next click drops it.
-    var isHoldingPin = false { didSet { if !isHoldingPin { pointer = nil } } }
     /// What a search found. Nil means everything.
     private(set) var matches: Set<Int>?
     private(set) var zoom: CGFloat = 1
@@ -165,6 +165,14 @@ final class ColorWallModel {
         move(to: WallGeometry.spot(place), zoom: max(zoom, WallGeometry.mostZoom(viewport) * 0.72))
     }
 
+    /// Shows a color that may lie between two on the wall.
+    func show(_ color: ParsedColor) {
+        side = .wall
+        selected = ColorAtlas.nearest(to: color).number
+        exact = color
+        if let selected { reveal(selected) }
+    }
+
     /// Moves just far enough to bring a color into view.
     private func reveal(_ number: Int) {
         let frame = geometry.frame(Self.place(of: number)).insetBy(dx: -geometry.tile.width, dy: -geometry.tile.height)
@@ -197,7 +205,12 @@ final class ColorWallModel {
             if matches == nil { showAll() }
             return
         }
-        if matches.count == 1, let only = matches.first { return fly(to: only) }
+        if matches.count == 1, let only = matches.first {
+            fly(to: only)
+            // "427" is a serial number, although it could be a code as well.
+            if let code = ParsedColor(hex: query.trimmingCharacters(in: .whitespaces)), ColorAtlas.nearest(to: code).number == only { exact = code }
+            return
+        }
         // Come closer if everything that was found hangs together.
         let places = matches.map(Self.place)
         let columns = places.map(\.column), rows = places.map(\.row)
@@ -320,13 +333,12 @@ private enum WallPicture {
 
 // MARK: - Drawing
 
-/// The wall, your pins on it and the color you are looking at. Animates between two views of the wall.
+/// The wall and the color you are looking at. Animates between two views of the wall.
 private struct WallCanvas: View, nonisolated Animatable {
     nonisolated var zoom: CGFloat
     nonisolated var x: CGFloat
     nonisolated var y: CGFloat
     let wall: ColorWallModel
-    let pins: [ColorPin]
 
     nonisolated var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
         get { AnimatablePair(zoom, AnimatablePair(x, y)) }
@@ -337,30 +349,11 @@ private struct WallCanvas: View, nonisolated Animatable {
         let geometry = WallGeometry(viewport: wall.viewport, zoom: zoom, center: CGPoint(x: x, y: y))
         ZStack(alignment: .topLeading) {
             Canvas { context, _ in paint(&context, geometry) }
-            if wall.matches == nil { ForEach(places(geometry), id: \.id) { place in
-                DoodleView(doodle: .mappin, size: place.size)
-                    // The tip of the pin touches the color.
-                    .position(x: place.tip.x, y: place.tip.y - place.size * 0.44)
-                    .transition(.offset(y: -60).combined(with: .opacity))
-            } }
-            if let selected = wall.selected, !wall.isHoldingPin {
+            if let selected = wall.selected {
                 PickedChip(number: selected, frame: geometry.frame(ColorWallModel.place(of: selected)), isCopied: wall.justCopied != nil)
             }
         }
         .allowsHitTesting(false)
-    }
-
-    private struct Place { let id: UUID; let tip: CGPoint; let size: CGFloat }
-
-    /// The newest pins that are in view.
-    private func places(_ geometry: WallGeometry) -> [Place] {
-        let size = min(max(geometry.tile.width * 0.42, 17), 34)
-        return pins.prefix(80).compactMap { pin in
-            let frame = geometry.frame(ColorWallModel.place(of: WallPins.nearest(to: pin.hex)))
-            let tip = CGPoint(x: frame.midX + frame.width * (frame.width > 50 ? 0.3 : 0), y: frame.minY + frame.height * 0.5)
-            guard CGRect(origin: .zero, size: geometry.viewport).insetBy(dx: -10, dy: -10).contains(tip) else { return nil }
-            return Place(id: pin.id, tip: tip, size: size)
-        }
     }
 
     private func paint(_ context: inout GraphicsContext, _ view: WallGeometry) {
@@ -424,7 +417,7 @@ private enum PaintChip {
     }
 }
 
-/// Remembers which color on the wall is closest to each pin.
+/// Remembers which color on the wall is closest to each saved one.
 enum WallPins {
     private static var known: [String: Int] = [:]
     static func nearest(to hex: String) -> Int {
@@ -479,7 +472,7 @@ struct ColorWallSurface: View {
         HStack(spacing: 0) {
             RoomLabels(wall: wall).frame(width: 52)
             GeometryReader { room in
-                WallCanvas(zoom: wall.zoom, x: wall.center.x, y: wall.center.y, wall: wall, pins: controller.colors.pins)
+                WallCanvas(zoom: wall.zoom, x: wall.center.x, y: wall.center.y, wall: wall)
                     .overlay { WallTouch(wall: wall, actions: actions) }
                     .overlay(alignment: .bottomTrailing) {
                         if wall.zoom > 1.2 { MiniMap(wall: wall).padding(10).transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity)) }
@@ -502,39 +495,29 @@ struct ColorWallSurface: View {
 
     private var actions: WallTouch.Actions {
         WallTouch.Actions(
-            pick: { number in
-                withAnimation(reduceMotion ? nil : Motion.snap) { wall.selected = number }
-                if wall.isHoldingPin { controller.dropPin(on: number, surface: surface) }
+            copy: { number, format in
+                withAnimation(reduceMotion ? nil : Motion.snap) { controller.copyColor(at: number, as: format) }
             },
-            copy: { controller.copyColor(at: $0) },
             copySerial: { number in
                 wall.selected = number
                 controller.copySerial(ColorAtlas.serial(number))
-            },
-            pin: { controller.dropPin(on: $0, surface: surface) }
+            }
         )
     }
 
     /// A name tag next to the pointer, for colors too small to carry their own label.
     @ViewBuilder
     private var loupe: some View {
-        if let spot = wall.pointer, let number = wall.pointed {
-            if wall.isHoldingPin {
-                DoodleView(doodle: .mappin, size: 46, isLively: true)
-                    .position(x: spot.x, y: spot.y - 21)
-                    .allowsHitTesting(false)
-            }
-            if wall.geometry.tile.width < 58 || wall.isHoldingPin {
-                let size = CGSize(width: 188, height: 50), lift: CGFloat = wall.isHoldingPin ? 78 : 42
-                let above = spot.y > lift + size.height / 2 + 4
-                ColorTag(number: number)
-                    .frame(width: size.width, height: size.height)
-                    .position(
-                        x: min(max(spot.x, size.width / 2 + 6), wall.viewport.width - size.width / 2 - 4),
-                        y: above ? spot.y - lift : spot.y + 44
-                    )
-                    .allowsHitTesting(false)
-            }
+        if let spot = wall.pointer, let number = wall.pointed, wall.geometry.tile.width < 58 {
+            let size = CGSize(width: 188, height: 50), lift: CGFloat = 42
+            let above = spot.y > lift + size.height / 2 + 4
+            ColorTag(number: number)
+                .frame(width: size.width, height: size.height)
+                .position(
+                    x: min(max(spot.x, size.width / 2 + 6), wall.viewport.width - size.width / 2 - 4),
+                    y: above ? spot.y - lift : spot.y + 44
+                )
+                .allowsHitTesting(false)
         }
     }
 }
@@ -651,27 +634,19 @@ private struct MiniMap: View {
 /// Turns the pointer, wheel and trackpad into looking around.
 private struct WallTouch: NSViewRepresentable {
     struct Actions {
-        let pick: (Int) -> Void
-        let copy: (Int) -> Void
+        /// Copies a color. Without a format, it is written the way you chose.
+        let copy: (Int, ColorFormat?) -> Void
         let copySerial: (Int) -> Void
-        let pin: (Int) -> Void
     }
     let wall: ColorWallModel
     let actions: Actions
 
     func makeNSView(context: Context) -> WallTouchView { WallTouchView(wall: wall, actions: actions) }
-    func updateNSView(_ view: WallTouchView, context: Context) {
-        view.actions = actions
-        if view.isHoldingPin != wall.isHoldingPin {
-            view.isHoldingPin = wall.isHoldingPin
-            view.window?.invalidateCursorRects(for: view)
-        }
-    }
+    func updateNSView(_ view: WallTouchView, context: Context) { view.actions = actions }
 
     final class WallTouchView: NSView {
         private let wall: ColorWallModel
         var actions: Actions
-        var isHoldingPin = false
         private var pressed: CGPoint?
         private var hasMoved = false
         /// Decided when a swipe starts, so it doesn't change halfway.
@@ -687,7 +662,7 @@ private struct WallTouch: NSViewRepresentable {
 
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func resetCursorRects() { addCursorRect(bounds, cursor: isHoldingPin ? .crosshair : (wall.canZoomOut ? .openHand : .pointingHand)) }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: wall.canZoomOut ? .openHand : .pointingHand) }
 
         private func spot(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
         private func number(at spot: CGPoint) -> Int? { wall.geometry.place(at: spot).map { ColorWallModel.number(column: $0.column, row: $0.row) } }
@@ -706,7 +681,6 @@ private struct WallTouch: NSViewRepresentable {
             let spot = spot(event)
             if !hasMoved, hypot(spot.x - pressed.x, spot.y - pressed.y) < 4 { return }
             hasMoved = true
-            if isHoldingPin { return wall.point(at: spot) }
             NSCursor.closedHand.set()
             wall.point(at: nil)
             wall.pan(by: CGSize(width: event.deltaX, height: event.deltaY))
@@ -717,8 +691,8 @@ private struct WallTouch: NSViewRepresentable {
             let spot = spot(event)
             window?.invalidateCursorRects(for: self)
             wall.point(at: spot)
-            guard !hasMoved || isHoldingPin, let number = number(at: spot) else { return }
-            if event.clickCount == 2, !isHoldingPin { actions.copy(number) } else { actions.pick(number) }
+            guard !hasMoved, event.clickCount == 1, let number = number(at: spot) else { return }
+            actions.copy(number, nil)
         }
 
         override func scrollWheel(with event: NSEvent) {
@@ -752,10 +726,11 @@ private struct WallTouch: NSViewRepresentable {
             guard let number = number(at: spot(event)) else { return nil }
             wall.selected = number
             let menu = NSMenu()
-            menu.addItem(ClosureItem.make("Copy Code") { [actions] in actions.copy(number) })
-            menu.addItem(ClosureItem.make("Copy Serial Number") { [actions] in actions.copySerial(number) })
+            for format in ColorFormat.allCases {
+                menu.addItem(ClosureItem.make("Copy \(format.title)") { [actions] in actions.copy(number, format) })
+            }
             menu.addItem(.separator())
-            menu.addItem(ClosureItem.make("Pin This Color…") { [actions] in actions.pin(number) })
+            menu.addItem(ClosureItem.make("Copy Serial Number") { [actions] in actions.copySerial(number) })
             return menu
         }
     }

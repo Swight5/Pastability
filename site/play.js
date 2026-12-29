@@ -14,6 +14,26 @@ new IntersectionObserver(([e], me) => {
   document.body.append(make('script', { src: '/colors.js', onload: () => openWall(window.colorAtlasData) }));
 }, { rootMargin: '1400px' }).observe($('wall'));
 
+/** The ways to copy a color, written exactly like the app writes them. */
+const formats = (() => {
+  const parts = (hex) => hex.match(/\w\w/g).map((pair) => parseInt(pair, 16) / 255), rgb = (hex) => `rgb(${parts(hex).map((v) => Math.round(v * 255)).join(', ')})`;
+  const linear = (v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, shine = (hex) => { const [r, g, b] = parts(hex).map(linear); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const [low, high] = [shine(a), shine(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
+  const hsl = (hex) => {
+    const [r, g, b] = parts(hex).map((v) => Math.round(v * 255)), high = Math.max(r, g, b), low = Math.min(r, g, b), sum = high + low, span = high - low;
+    const turn = !span ? 0 : high === r ? 60 * (g - b) / span : high === g ? 60 * (b - r) / span + 120 : 60 * (r - g) / span + 240;
+    return `hsl(${Math.round(turn + 360) % 360}, ${span ? Math.round(100 * span / (255 - Math.abs(sum - 255))) : 0}%, ${Math.round(sum * 100 / 510)}%)`;
+  };
+  const oklch = (hex) => {
+    const [r, g, b] = parts(hex).map(linear), l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const light = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, x = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, y = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    const strength = Math.hypot(x, y), hue = strength < 0.0005 ? 0 : (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; // Grays have no hue.
+    return `oklch(${(light * 100).toFixed(1)}% ${strength.toFixed(3)} ${hue.toFixed(1)})`;
+  };
+  const agent = (hex) => { const ink = contrast(hex, '#000000') >= contrast(hex, '#FFFFFF') ? '#000000' : '#FFFFFF'; return `${hex} (exactly this color: ${rgb(hex)}, ${hsl(hex)}, ${oklch(hex)}; text on it in ${ink}, contrast ${contrast(hex, ink).toFixed(1)}:1)`; };
+  return { hex: ['Hex', (hex) => hex], rgb: ['RGB', rgb], hsl: ['HSL', hsl], oklch: ['OKLCH', oklch], agent: ['For AI', agent] };
+})();
+
 function openWall({ columns, rooms, hues, shades, named, hex }) {
   const board = $('wall-board'), canvas = $('wall-canvas'), label = $('wall-label'), pen = canvas.getContext('2d', { alpha: false });
   const colors = hex.match(/.{6}/g).map((h) => '#' + h.toUpperCase()), rows = colors.length / columns;
@@ -58,7 +78,7 @@ function openWall({ columns, rooms, hues, shades, named, hex }) {
 
   const hand = { x: 0, y: 0, isIn: false };
   let hot = null, held = null, born = 0, frame = 0, last = 0, said = 0, isTouched = false; // `held` is a cell chosen by keys or by the demonstration
-  const pins = [];
+  let format = 'hex';
 
   function draw(now) {
     const dt = last ? Math.min((now - last) / 1000, 0.05) : 1 / 60, scale = canvas.width / across.room;
@@ -92,7 +112,6 @@ function openWall({ columns, rooms, hues, shades, named, hex }) {
       label.style.transform = `translate(${clamp(x + w / 2 - wide * 0.3, 12, Math.max(across.room - wide - 12, 12)).toFixed(1)}px, ${(above > 8 ? above : y + h + 26).toFixed(1)}px)`;
     }
     label.classList.toggle('on', !!hot && t > 1);
-    for (const { el, cell: [col, row] } of pins) el.style.transform = `translate(${((across.from[col] + across.to[col]) / 2).toFixed(1)}px, ${((down.from[row] + down.to[row]) / 2).toFixed(1)}px)`;
     const isBusy = t < 1.6 || far > 0.01 || Math.abs(lens.want - lens.strength) > 0.004 || hand.isIn && far > 0.002;
     frame = isBusy ? requestAnimationFrame(draw) : 0;
     if (!isBusy) last = 0;
@@ -105,34 +124,51 @@ function openWall({ columns, rooms, hues, shades, named, hex }) {
     if (!hot) return;
     const [swatch, name, number, code] = label.children;
     swatch.style.background = hexOf(hot);
-    name.textContent = copied ?? nameOf(hot); number.textContent = serial(hot); code.textContent = hexOf(hot);
+    name.textContent = copied ?? nameOf(hot); number.textContent = serial(hot); code.textContent = formats[format === 'agent' ? 'hex' : format][1](hexOf(hot));
     if (copied) said = setTimeout(tell, 1700);
   }
-  function drop(cell) {
-    const el = make('span', { className: 'wall-pin' }, sticker('mappin', 46));
-    board.append(el);
-    pins.push({ el, cell });
-    if (pins.length > 14) pins.shift().el.remove();
-    wake();
-  }
-  async function pin() {
-    if (!hot) return;
-    const cell = hot, number = serial(cell);
-    drop(cell);
+  async function copy(cell) {
+    if (!cell) return;
+    hot = cell;
+    const words = formats[format][1](hexOf(cell));
     let isCopied = true;
-    try { await navigator.clipboard.writeText(number); } catch { isCopied = false; }
-    tell(isCopied ? 'Copied!' : 'Pinned!');
-    $('wall-said').textContent = `${nameOf(cell)}, ${number}, ${hexOf(cell)}. ${isCopied ? 'Copied' : 'Pinned'}.`;
+    try { await navigator.clipboard.writeText(words); } catch { isCopied = false; }
+    $('wall-words').textContent = words;
+    if (!isCopied) return tell('Your browser said no');
+    const at = make('span', { className: 'wall-hit' }), [col, row] = cell;
+    // The label is above the color and the pointer to its right, so the burst goes to the left.
+    at.style.transform = `translate(${clamp(across.from[col] - 74, 84, across.room - 84).toFixed(1)}px, ${clamp(down.to[row] + 44, 60, down.room - 60).toFixed(1)}px)`;
+    board.append(at); bang(at); setTimeout(() => at.remove(), 900);
+    tell(format === 'agent' ? 'Copied for AI!' : 'Copied!');
+    $('wall-said').textContent = `${nameOf(cell)}, ${serial(cell)}. Copied ${words}`;
   }
 
+  // What a click copies.
+  const ways = $('wall-ways');
+  ways.append(...Object.entries(formats).map(([key, [title]]) => {
+    const b = make('button', { type: 'button', textContent: title, onclick: () => { format = key; for (const each of ways.children) each.setAttribute('aria-pressed', each === b); show(); } });
+    b.setAttribute('aria-pressed', key === format);
+    return b;
+  }));
+  const example = hexOf(nearest(232, 126, 36)), show = () => { $('wall-words').textContent = formats[format][1](hot ? hexOf(hot) : example); tell(); };
+  show();
+
   const point = (e) => { const r = canvas.getBoundingClientRect(); isTouched = true; Object.assign(hand, { x: e.clientX - r.left, y: e.clientY - r.top, isIn: true }); held = null; lens.want = 1; wake(); };
-  canvas.addEventListener('pointermove', point);
-  canvas.addEventListener('pointerdown', point);
+  canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') point(e); });
+  let pressed = null; // the color you came down on, even when the glass is still on its way there
+  canvas.addEventListener('pointerdown', (e) => {
+    start();
+    const r = canvas.getBoundingClientRect();
+    pressed = [cellAt(across, e.clientX - r.left), cellAt(down, e.clientY - r.top)];
+    if (e.pointerType === 'mouse') return point(e);
+    // A finger covers what is under it, so the glass stays on the color it came down on.
+    isTouched = true; hand.isIn = false; held = pressed; lens.want = 1; wake();
+  });
   canvas.addEventListener('pointerleave', (e) => { hand.isIn = false; if (e.pointerType === 'mouse') lens.want = 0; else held = hot; wake(); });
-  canvas.addEventListener('click', () => pin());
+  canvas.addEventListener('click', () => copy(pressed));
   canvas.addEventListener('keydown', (e) => {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], by = e.shiftKey ? 6 : 1;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return pin(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return copy(held ?? hot); }
     if (!step) return;
     e.preventDefault();
     const [col, row] = held ?? hot ?? [columns >> 1, rows >> 1];
@@ -150,10 +186,15 @@ function openWall({ columns, rooms, hues, shades, named, hex }) {
     if (born) { cancelAnimationFrame(frame); draw(performance.now()); }
   }).observe(canvas);
 
-  onSight(board, async () => {
+  function start() {
+    if (born) return;
     born = performance.now();
+    lay(across, across.at); lay(down, down.at);
     wake();
-    // It shows you once how it works: the glass finds the app's own orange and pins it.
+  }
+  onSight(board, async () => {
+    start();
+    // It shows you once how it works: the glass finds the app's own orange.
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), orange = nearest(232, 126, 36);
     await wait(calm.matches ? 0 : 1250);
     if (isTouched) return;
@@ -161,10 +202,31 @@ function openWall({ columns, rooms, hues, shades, named, hex }) {
     await wait(calm.matches ? 0 : 520);
     if (isTouched) return;
     held = orange; wake();
-    await wait(calm.matches ? 0 : 620);
-    if (isTouched) return;
-    drop(orange);
-  }, 0.35);
+  }, 0.12);
+}
+
+/* The logo's outfits --------------------------------------------------------- */
+
+{
+  const row = $('outfits'), worn = [...document.querySelectorAll('img[src="/logo.svg"], link[rel="icon"]')];
+  const wear = (file, button) => {
+    for (const each of worn) each.setAttribute(each.tagName === 'LINK' ? 'href' : 'src', file);
+    for (const each of row.children) if (each.hasAttribute('aria-pressed')) each.setAttribute('aria-pressed', each === button);
+  };
+  const tile = (file, title) => { const b = make('button', { type: 'button' }); b.append(make('img', { src: file, alt: '', width: 124, height: 124, loading: 'lazy' }), make('span', { textContent: title })); return b; };
+  for (const [key, title] of [['', 'Original'], ['-night', 'Night Shift'], ['-blueprint', 'Blueprint'], ['-sunday', 'Sunday Comic'], ['-noodle', 'Al Dente'], ['-pixel', '8-Bit']]) {
+    const b = tile(`/logo${key}.svg`, title);
+    b.setAttribute('aria-pressed', !key);
+    b.onclick = () => wear(`/logo${key}.svg`, b);
+    row.append(b);
+  }
+  // Something is under the sheet.
+  const secret = tile('/secret-awake.svg', '???'), [face, words] = secret.children, answers = ['Not yet.', 'Still not yet.', 'Ow.', 'Next time.', 'It has a name.', '???'];
+  let pokes = 0, nap = 0;
+  secret.setAttribute('aria-label', 'Something that is not ready yet');
+  secret.dataset.cursor = 'shh';
+  secret.onclick = () => { words.textContent = answers[pokes++ % answers.length]; face.src = '/secret-asleep.svg'; clearTimeout(nap); nap = setTimeout(() => { face.src = '/secret-awake.svg'; }, 700); };
+  row.append(secret);
 }
 
 /* The quiz ------------------------------------------------------------------ */
@@ -268,7 +330,7 @@ function openWall({ columns, rooms, hues, shades, named, hex }) {
   const actions = [
     ['Open the shelf', 'stack', '#F5B667', 'KeyV'],
     ['Paste one of the last nine', 'bolt', '#FFD95E', '1–9'],
-    ['Drop a color pin', 'mappin', '#FF9C93', 'KeyP'],
+    ['Copy a color from the screen', 'dropper', '#FF9C93', 'KeyP'],
     ...(isMac ? [['Copy text off the screen', 'scissors', '#FF9FC2', 'KeyT'], ['Paste the next in line', 'plane', '#9BE0B8', 'KeyB']] : []),
     ['Open the big window', 'eye', '#9CC8FF', 'KeyG'],
   ].map(([title, art, tint, key]) => {

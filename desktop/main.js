@@ -6,7 +6,8 @@ import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Store } from './core/store.js'
 import { Vault } from './core/vault.js'
-import { fromFiles, fromText } from './core/clips.js'
+import { fromColor, fromFiles, fromText } from './core/clips.js'
+import { formats, hexOf, parseHex } from './core/color.js'
 import { payload, read } from './core/clipboard.js'
 import { accelerator, anyDigit } from './core/keys.js'
 import { appTitle, systemCalls } from './core/system.js'
@@ -416,7 +417,17 @@ function bindKeys() {
   problems = found
 }
 
-// Dropping a pin -----------------------------------------------------------
+// Colors -------------------------------------------------------------------
+
+/** Copies a color, the way you chose unless a format is given, and keeps it in the history. */
+async function copyColor(hex, format, app = 'Color wall') {
+  const color = parseHex(String(hex))
+  if (!color) return null
+  const words = (formats[format] ?? formats[vault.settings.colorFormat]).write(color), clip = fromColor(hexOf(color), words, { app })
+  await write({ 'text/plain': words }, clip.hash)
+  if (!vault.add(clip)) vault.copiedOther()
+  return words
+}
 
 let picking = null
 /** Covers every screen with a picture of itself and lets you point at a color. */
@@ -446,14 +457,14 @@ async function pickColor() {
     tell({ text: 'Your system didn’t let Pastability look at the screen.', sticker: 'eye', time: 3200 })
   }
 }
-function picked(color) {
+async function picked(color) {
   if (!picking) return
   const { windows, studio: wasStudio, front } = picking
   for (const window of windows) window.destroy()
   picking = null
   if (!color) return
-  const pin = vault.addColor({ hex: color.hex, name: color.name, origin: 'screen', app: front?.process === process.pid ? undefined : appTitle(front?.name) ?? undefined })
-  if (wasStudio) { openStudio('colors'); studio.webContents.send('picked', pin) } else openShelf('keys', { gallery: 'color', pin: pin.id })
+  await copyColor(color.hex, undefined, (front?.process === process.pid ? null : appTitle(front?.name)) ?? 'Your screen')
+  if (wasStudio) { openStudio('colors'); studio.webContents.send('picked', color.hex) } else openShelf('keys', { gallery: 'color', color: color.hex })
 }
 
 // Bigger windows -------------------------------------------------------------
@@ -491,7 +502,7 @@ function drawTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Shelf', click: () => openShelf('keys') },
     { label: 'Studio', click: () => openStudio() },
-    { label: 'Drop a Color Pin', click: pickColor },
+    { label: 'Copy a Color from the Screen', click: pickColor },
     { type: 'separator' },
     { label: 'Pause Saving', type: 'checkbox', checked: settings.paused, click: () => vault.set({ paused: !vault.settings.paused }) },
     { label: 'Settings', click: () => openStudio('general') },
@@ -551,7 +562,7 @@ const commands = {
   },
   /** While you press a new shortcut, the old ones rest, so they reach the window. */
   hearKeys: isOn => { globalShortcut.setSuspended(isOn); if (!isOn) bindKeys() },
-  addColor: fields => vault.addColor(fields), editColor: (id, changes) => vault.editColor(id, changes), removeColor: id => vault.removeColor(id),
+  copyColor: (hex, format) => copyColor(hex, format), editColor: (id, changes) => vault.editColor(id, changes), removeColor: id => vault.removeColor(id),
   pickColor, picked,
   finishQuiz: answers => vault.finishQuiz(answers),
   resetLook: () => vault.set({ look: {} }),

@@ -1,10 +1,10 @@
 // The big window: all your clips, the wall at full size, and every setting.
-import { $, ask, bang, calm, choice, doodle, make, openMenu, slider, sticker, toggle, wear } from './kit.js'
+import { $, ask, bang, calm, choice, doodle, logoFile, make, openMenu, slider, sticker, toggle, wear } from './kit.js'
 import { card } from './card.js'
 import { Wall } from './wall.js'
 import { Keyboard } from './keyboard.js'
 import { Preview, galleryButton, slip } from './preview.js'
-import { limits, presets, wear as wearPreset } from '../core/look.js'
+import { limits, logos, presets, wear as wearPreset } from '../core/look.js'
 import { keepChoices } from '../core/clips.js'
 import { label } from '../core/keys.js'
 
@@ -101,10 +101,20 @@ function buildLook() {
     refresh.push(look => button.setAttribute('aria-pressed', String(['accent', 'copy', 'dash', 'paper'].every(key => wearPreset(look, preset)[key] === look[key]))))
     return button
   })
+  const outfits = logos.map(({ key, title }) => {
+    const button = make('button', { onclick: () => setLook({ logo: key }) }, make('img', { src: logoFile(key), alt: '', width: 52, height: 52 }), make('span', {}, title))
+    refresh.push(look => button.setAttribute('aria-pressed', String(look.logo === key)))
+    return button
+  })
+  // Something is under the sheet, and it is not ready yet.
+  const face = make('img', { src: 'secret-awake.svg', alt: '', width: 52, height: 52 }), words = make('span', {}, '???'), answers = ['Not yet.', 'Still not yet.', 'Ow.', 'Next time.', 'It has a name.', '???']
+  let pokes = 0, nap
+  const secret = make('button', { 'aria-label': 'Something that is not ready yet', onclick: () => { words.textContent = answers[pokes++ % answers.length]; face.src = 'secret-asleep.svg'; clearTimeout(nap); nap = setTimeout(() => { face.src = 'secret-awake.svg' }, 700) } }, face, words)
   const order = make('div.order')
   refresh.push(() => drawOrder(order))
   controls.replaceChildren(
     make('h3', {}, 'Ink sets'), make('div.sets', {}, sets),
+    make('h3', {}, 'Logo'), make('div.sets.logos', {}, outfits, secret),
     make('div.half', {},
       make('div', {}, make('h3', {}, 'Inks'), make('div.rows', {}, ink('Highlights', 'Buttons and the folded corner', 'accent'), ink('Sheet behind', 'Slides out behind the card in the middle', 'copy'), ink('Clipboard mark', 'The dash on what you copied last', 'dash'), ink('Paper', 'The card in the middle', 'paper'))),
       make('div', {}, make('h3', {}, 'Comic style'), make('div.rows', {}, range('Dots', 'dots', v => v < 0.02 ? 'None' : percent(v)), range('Ink lines', 'outline', v => `${v.toFixed(1)} px`), range('Lean', 'lean', v => v < 0.05 ? 'Straight' : `${v.toFixed(1)}°`), range('Round corners', 'corner'), flip('Sound effects when you copy, like SNAG!', 'bursts'))),
@@ -224,7 +234,7 @@ function learn(next) {
 
 window.pasta.on('changed', ({ parts, ...next }) => { learn(next); if (!(place === 'clips' && parts.every(part => part === 'computer'))) fill() })
 window.pasta.on('section', show)
-window.pasta.on('picked', pin => { show('colors'); const mine = state.colors.pins.find(each => each.id === pin.id); if (mine) wall.edit(mine) })
+window.pasta.on('picked', hex => { show('colors'); wall.reveal(hex) })
 addEventListener('keydown', event => {
   const { key, ctrlKey } = event, isTyping = event.target.matches('input, textarea, select')
   if (keyboard.recording) return

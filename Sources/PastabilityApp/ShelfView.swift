@@ -61,24 +61,21 @@ struct ShelfView: View {
     private var news: (label: String, symbol: String, isBusy: Bool)? {
         switch controller.activityState {
         case .idle: nil
-        case .processing(let label, let symbol): (label, symbol, true)
-        case .completed(let label, let symbol): (label, symbol, false)
+        case .processing(let label, let symbol): (TabWords.fitted(label, to: layout.longestWords), symbol, true)
+        case .completed(let label, let symbol): (TabWords.fitted(label, to: layout.longestWords), symbol, false)
         }
     }
 
     private var closedShape: CGRect {
-        var tab = layout.tab
-        guard let news, !isOpen else { return tab }
-        // SF Rounded at 11.5 points averages a little under 6.5 points per letter.
-        let extra = min(CGFloat(news.label.count) * 6.4 + 14, 190)
-        tab.size.width += extra
-        // Beside another notch app, there is only room on the far side.
-        if layout.isBeside { tab.origin.x -= extra }
-        return tab
+        guard let news, !isOpen else { return controller.closedTab }
+        return layout.tab(saying: news.label)
     }
 
     private var closedTab: some View {
         let still = reduceMotion
+        let width = closedShape.width
+        // Beside another notch app, the logo has the tab to itself until there is something to say.
+        let isLogoOnly = layout.isBeside && news == nil && !controller.hasTabBadge
         return Button { onRequestExpand(true) } label: {
             HStack(spacing: 0) {
                 AppMark(size: 23)
@@ -88,21 +85,24 @@ struct ShelfView: View {
                         SpringKeyframe(1, duration: 0.15, spring: .snappy)
                         SpringKeyframe(0, duration: 0.5, spring: .bouncy)
                     }
-                    .frame(width: ShelfLayout.ear)
+                    .frame(width: isLogoOnly ? width : ShelfLayout.ear)
                 if !layout.isBeside { Color.clear.frame(width: layout.notchWidth) }
-                HStack(spacing: 5) {
-                    if let news {
-                        Text(news.label).foregroundStyle(tone.text).transition(.opacity)
+                if !isLogoOnly {
+                    HStack(spacing: 5) {
+                        if let news {
+                            Text(news.label).foregroundStyle(tone.text).transition(.opacity)
+                        }
+                        closedStatus
                     }
-                    closedStatus
+                    .font(.system(size: TabWords.size, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.trailing, 11)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .font(.system(size: 11.5, weight: .bold))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.trailing, 11)
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(width: closedShape.width, height: layout.barHeight)
+            // The logo keeps its place while the tab is still growing.
+            .frame(width: width, height: layout.barHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -412,9 +412,7 @@ struct ShelfView: View {
     /// Esc backs out one step at a time.
     private func dismissTopmost() {
         withAnimation(anim) {
-            if controller.wall.isHoldingPin {
-                controller.wall.isHoldingPin = false
-            } else if controller.shelfPanel != nil {
+            if controller.shelfPanel != nil {
                 controller.closeShelfPanel()
             } else if controller.isSelectionMode {
                 controller.clearSelection()

@@ -30,6 +30,8 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
     public var profile: Profile?
     /// The quiz has been offered once, whether or not it was finished.
     public var hasSeenQuiz: Bool
+    /// What a click on the color wall copies.
+    public var colorFormat: ColorFormat
 
     public static let defaultExcludedBundleIDs: [String] = [
         "com.1password.1password",
@@ -45,7 +47,7 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         case watchDesktopScreenshots, watchDownloadsScreenshots, autoBackupToDocuments
         case autoPasteOnSelect, showDockIcon, blurSensitiveClips, playSubtleSounds
         case excludedBundleIDs, lastBackupDate, hasSeenWelcome, shelfPlacement, quickPasteEnabled
-        case look, shortcuts, profile, hasSeenQuiz
+        case look, shortcuts, profile, hasSeenQuiz, colorFormat
     }
 
     public init(
@@ -67,7 +69,8 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         look: ShelfLook = ShelfLook(),
         shortcuts: ShortcutMap = .standard,
         profile: Profile? = nil,
-        hasSeenQuiz: Bool = false
+        hasSeenQuiz: Bool = false,
+        colorFormat: ColorFormat = .hex
     ) {
         self.maxHistoryCount = maxHistoryCount
         self.notchShelfEnabled = notchShelfEnabled
@@ -88,6 +91,7 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         self.shortcuts = shortcuts
         self.profile = profile
         self.hasSeenQuiz = hasSeenQuiz
+        self.colorFormat = colorFormat
     }
 
     public init(from decoder: Decoder) throws {
@@ -112,6 +116,7 @@ public struct PastabilitySettings: Codable, Sendable, Equatable {
         self.shortcuts = c.value(.shortcuts, or: .standard)
         self.profile = (try? c.decodeIfPresent(Profile.self, forKey: .profile)) ?? nil
         self.hasSeenQuiz = c.value(.hasSeenQuiz, or: false)
+        self.colorFormat = c.value(.colorFormat, or: .hex)
     }
 }
 
@@ -152,8 +157,16 @@ public final class LocalVaultStore: Sendable {
         self.colorsFileURL = appSupport.appendingPathComponent("colors.json")
         self.backupDirectory = docsBackup
 
-        try? fm.createDirectory(at: appSupport, withIntermediateDirectories: true)
-        try? fm.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+        for folder in [appSupport, imagesDirectory] {
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+    }
+
+    /// Saves a file that only you can read, also when other people have an account on this Mac.
+    private func keep(_ data: Data, at url: URL) throws {
+        try data.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     public func loadClips() -> [ClipItem] {
@@ -168,7 +181,7 @@ public final class LocalVaultStore: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(items)
-        try data.write(to: clipsFileURL, options: .atomic)
+        try keep(data, at: clipsFileURL)
     }
 
     public func loadSnippets() -> [SnippetItem] {
@@ -181,7 +194,7 @@ public final class LocalVaultStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(snippets)
-        try data.write(to: snippetsFileURL, options: .atomic)
+        try keep(data, at: snippetsFileURL)
     }
 
     public func loadWorkspaces() -> [WorkspaceItem] {
@@ -194,7 +207,7 @@ public final class LocalVaultStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(workspaces)
-        try data.write(to: workspacesFileURL, options: .atomic)
+        try keep(data, at: workspacesFileURL)
     }
 
     public func loadSettings() -> PastabilitySettings {
@@ -209,7 +222,7 @@ public final class LocalVaultStore: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(settings)
-        try data.write(to: settingsFileURL, options: .atomic)
+        try keep(data, at: settingsFileURL)
     }
 
     public func loadColors() -> ColorCollection {
@@ -223,7 +236,7 @@ public final class LocalVaultStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(colors).write(to: colorsFileURL, options: .atomic)
+        try keep(encoder.encode(colors), at: colorsFileURL)
     }
 
     public func loadLicenseRecord() -> LicenseRecord? {
@@ -237,13 +250,13 @@ public final class LocalVaultStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(record).write(to: licenseFileURL, options: .atomic)
+        try keep(encoder.encode(record), at: licenseFileURL)
     }
 
     public func saveImageData(_ pngData: Data, id: UUID) throws -> String {
         let fileName = "\(id.uuidString).png"
         let destination = imagesDirectory.appendingPathComponent(fileName)
-        try pngData.write(to: destination, options: .atomic)
+        try keep(pngData, at: destination)
         return fileName
     }
 

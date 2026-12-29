@@ -1,5 +1,5 @@
 // Everything you saved, and everything that can be done with it. No windows and no clipboard here, so it can be tested alone.
-import { addPin, emptyColors, hexOf, parseHex, pinSerial, tidyColors } from './color.js'
+import { addPin, emptyColors, formats, hexOf, parseHex, pinSerial, tidyColors } from './color.js'
 import { find, hasSecret, hideSecrets, isKept, keep, keepChoices, kindOrder, kinds } from './clips.js'
 import { applyQuiz, inOrder, quizGalleries, tidyLook } from './look.js'
 import { setCombo, tidyKeys } from './keys.js'
@@ -12,7 +12,7 @@ export function tidySettings(saved, system) {
     look: tidyLook(saved?.look), keys: tidyKeys(saved?.keys, system),
     galleries: (Array.isArray(saved?.galleries) ? saved.galleries : []).filter(gallery => gallery?.id && gallery.name).map(({ id, name, hex, sticker }) => ({ id, name: String(name).slice(0, 40), hex: parseHex(String(hex)) ? hexOf(parseHex(hex)) : '#E87E24', sticker: sticker ?? 'folder' })),
     opensOnHover: flag('opensOnHover', true), pastes: flag('pastes', true), hidesSecrets: flag('hidesSecrets', true), paused: flag('paused', false),
-    limit: keepChoices.includes(saved?.limit) ? saved.limit : 1000,
+    limit: keepChoices.includes(saved?.limit) ? saved.limit : 1000, colorFormat: Object.hasOwn(formats, saved?.colorFormat ?? '') ? saved.colorFormat : 'hex',
     ignored: Array.isArray(saved?.ignored) ? saved.ignored.filter(name => typeof name === 'string' && name.trim()) : passwordApps,
     keyboard: saved?.keyboard && typeof saved.keyboard === 'object' ? saved.keyboard : {},
     quiz: saved?.quiz ?? null, welcomed: flag('welcomed', false)

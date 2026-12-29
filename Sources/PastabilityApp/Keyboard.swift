@@ -405,7 +405,7 @@ extension ShortcutAction {
         case .shelf, .shelfToo: .stack
         case .studio: .eye
         case .screenText: .scissors
-        case .pickColor: .mappin
+        case .pickColor: .dropper
         case .pasteNext: .plane
         case .quickPaste: .bolt
         }

@@ -10,7 +10,9 @@ export const limits = {
 }
 /** Dark enough to show on paper and light enough to show on black: [lowest, highest, standard]. */
 const inks = { accent: [0.52, 0.9, '#E87E24'], copy: [0.4, 0.86, '#2473D8'], dash: [0.4, 0.8, '#C9372C'], paper: [0.9, 1, '#F6F3EC'] }
-const choices = { icons: ['stickers', 'plain', 'none'], tab: ['slim', 'full', 'hidden'], side: ['center', 'left', 'right'] }
+/** The logo's outfits. The first one is the logo itself. */
+export const logos = [['original', 'Original'], ['night', 'Night Shift'], ['blueprint', 'Blueprint'], ['sunday', 'Sunday Comic'], ['noodle', 'Al Dente'], ['pixel', '8-Bit']].map(([key, title]) => ({ key, title }))
+const choices = { logo: logos.map(({ key }) => key), icons: ['stickers', 'plain', 'none'], tab: ['slim', 'full', 'hidden'], side: ['center', 'left', 'right'] }
 const switches = { showsNames: true, showsNumbers: true, showsDetails: true, bursts: true }
 
 export const standardLook = () => tidyLook({})

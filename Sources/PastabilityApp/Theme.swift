@@ -23,11 +23,15 @@ final class Theme {
     private(set) var dashOnInk = Color(hex: 0xE5493D)
     private(set) var paper = SlipTone.paper(surface: ParsedColor(hex: "#F6F3EC")!)
 
+    /// The logo you picked. Nothing for the original, which is the app's own icon.
+    private(set) var mark: NSImage?
+
     init() { wear(ShelfLook(), force: true) }
 
     func wear(_ next: ShelfLook, force: Bool = false) {
         let next = next.tidied
         guard force || next != look else { return }
+        if force || next.logo != look.logo { mark = LogoArt.image(next.logo) }
         look = next
         let accent = ParsedColor(hex: next.accentHex)!, sheet = ParsedColor(hex: next.copyHex)!, paper = ParsedColor(hex: next.paperHex)!
         let ink = ParsedColor(hex: "#141312")!, black = ParsedColor(red: 0, green: 0, blue: 0)

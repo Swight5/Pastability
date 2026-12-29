@@ -25,13 +25,16 @@ export const doodle = (name, size = 22, options) => window.doodle(name, { size, 
 export const sticker = (name, size, options) => { const box = document.createElement('template'); box.innerHTML = doodle(name, size, options); return box.content.firstChild }
 export const icon = paths => `<svg viewBox="0 0 20 20" aria-hidden="true">${paths}</svg>`
 export const icons = {
+  down: icon('<path d="m5 7.5 5 5 5-5" stroke-width="3"/>'),
   search: icon('<circle cx="8.6" cy="8.6" r="5.6"/><path d="m13 13 4 4"/>'), plus: icon('<path d="M10 3.6v12.8M3.6 10h12.8"/>'), more: icon('<path d="M4 10h.01M10 10h.01M16 10h.01" stroke-width="3.2"/>'),
   studio: icon('<rect x="3" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="3" y="11.4" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="11.4" width="5.6" height="5.6" rx="1.4"/>'),
   back: icon('<path d="M12 4 6 10l6 6"/>'), close: icon('<path d="m5 5 10 10M15 5 5 15"/>'), closer: icon('<circle cx="8.6" cy="8.6" r="5.6"/><path d="m13 13 4 4M8.6 6.2v4.8M6.2 8.6H11"/>'), further: icon('<circle cx="8.6" cy="8.6" r="5.6"/><path d="m13 13 4 4M6.2 8.6H11"/>')
 }
 
 /** Puts your colors and sizes on a page, or on a part of it. */
+export const logoFile = key => key && key !== 'original' ? `logo-${key}.svg` : 'logo.svg'
 export function wear(look, root = document.documentElement) {
+  if (root === document.documentElement) for (const img of document.querySelectorAll('img[src*="ui/logo"], img[src^="logo"]')) if (!img.closest('.logos')) img.src = img.getAttribute('src').replace(/logo[a-z-]*\.svg$/, logoFile(look.logo))
   const sizes = { outline: 'px', corner: 'px' }
   for (const key of ['accent', 'copy', 'dash', 'paper']) root.style.setProperty('--' + key, look[key])
   for (const [key, unit] of Object.entries(sizes)) root.style.setProperty('--' + key, look[key] + unit)

@@ -32,15 +32,25 @@ export const parseHex = text => parseColor(/[#(]/.test(text) ? text : '#' + text
 
 export const hexOf = c => '#' + [c.r, c.g, c.b].map(v => byte(v).toString(16).padStart(2, '0')).join('').toUpperCase()
 export const rgbOf = c => `rgb(${byte(c.r)}, ${byte(c.g)}, ${byte(c.b)})`
-export function hslOf({ r, g, b }) {
-  const high = Math.max(r, g, b), low = Math.min(r, g, b), light = (high + low) / 2, span = high - low
-  const strength = span === 0 ? 0 : span / (1 - Math.abs(2 * light - 1))
-  const hue = span === 0 ? 0 : 60 * (high === r ? ((g - b) / span + 6) % 6 : high === g ? (b - r) / span + 2 : (r - g) / span + 4)
-  return `hsl(${Math.round(hue) % 360}, ${Math.round(strength * 100)}%, ${Math.round(light * 100)}%)`
+/** Worked out in whole numbers, so halves round the same way here, on a Mac and in a browser. */
+export function hslOf(c) {
+  const [r, g, b] = [c.r, c.g, c.b].map(byte), high = Math.max(r, g, b), low = Math.min(r, g, b), sum = high + low, span = high - low
+  const turn = !span ? 0 : high === r ? 60 * (g - b) / span : high === g ? 60 * (b - r) / span + 120 : 60 * (r - g) / span + 240
+  return `hsl(${Math.round(turn + 360) % 360}, ${span ? Math.round(100 * span / (255 - Math.abs(sum - 255))) : 0}%, ${Math.round(sum * 100 / 510)}%)`
 }
 export function oklchOf(c) {
   const { l, c: chroma, h } = lch(c)
   return `oklch(${(l * 100).toFixed(1)}% ${chroma.toFixed(3)} ${h.toFixed(1)})`
+}
+
+/** For a chat with an AI agent. One line, so it also fits in the middle of a sentence. */
+function brief(c) {
+  const [black, white] = ['#000000', '#FFFFFF'].map(parseColor), ink = contrast(c, black) >= contrast(c, white) ? black : white
+  return `${hexOf(c)} (exactly this color: ${rgbOf(c)}, ${hslOf(c)}, ${oklchOf(c)}; text on it in ${hexOf(ink)}, contrast ${contrast(c, ink).toFixed(1)}:1)`
+}
+/** The ways to write a color when you copy it. */
+export const formats = {
+  hex: { title: 'Hex', write: hexOf }, rgb: { title: 'RGB', write: rgbOf }, hsl: { title: 'HSL', write: hslOf }, oklch: { title: 'OKLCH', write: oklchOf }, agent: { title: 'For AI', write: brief }
 }
 
 /** Lightness and the two color axes of OKLab. */

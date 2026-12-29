@@ -133,7 +133,7 @@ struct StudioView: View {
 
     private func idleStatus(_ count: Int) -> String {
         switch controller.studioSection {
-        case .clips where showsWall: "\(ColorAtlas.count.formatted()) on the wall, \(controller.colors.pins.count) of yours"
+        case .clips where showsWall: "\(ColorAtlas.count.formatted()) on the wall" + (controller.colors.pins.isEmpty ? "" : ", \(controller.colors.pins.count) saved")
         case .clips: count == 1 ? "1 clip" : "\(count) clips"
         case .snippets: "\(controller.snippets.count) saved"
         case .insights: "Calculated on this Mac"
@@ -351,8 +351,6 @@ struct StudioView: View {
         withAnimation(anim) {
             if composesColor {
                 controller.wall.draft = nil
-            } else if controller.wall.isHoldingPin {
-                controller.wall.isHoldingPin = false
             } else if controller.isEditingSelectedClip {
                 controller.isEditingSelectedClip = false
             } else if controller.showingNewSnippetComposer || controller.showingNewWorkspaceComposer {

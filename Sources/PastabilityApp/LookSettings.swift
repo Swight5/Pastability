@@ -41,6 +41,14 @@ struct LookSettings: View {
                         ForEach(LookPreset.all) { preset in PresetTile(preset: preset, isOn: look == look.wearing(preset)) { wear(preset) } }
                     }
                 }
+                Section("Logo") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
+                        ForEach(ShelfLook.Logo.allCases, id: \.self) { logo in
+                            LogoTile(logo: logo, isOn: look.logo == logo) { withAnimation(reduceMotion ? nil : Motion.pop) { controller.changeLook { $0.logo = logo } } }
+                        }
+                        SecretTile()
+                    }
+                }
                 Section("Inks") {
                     InkRow(title: "Highlights", detail: "Buttons and the folded corner", path: \.accentHex, controller: controller)
                     InkRow(title: "Sheet behind", detail: "Slides out behind the card in the middle", path: \.copyHex, controller: controller)
@@ -209,6 +217,90 @@ struct PresetTile: View {
         .onHover { hover.isOn = $0 }
         .accessibilityLabel(preset.name)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+extension LogoArt {
+    static func image(_ logo: ShelfLook.Logo) -> NSImage? { outfits[logo.rawValue].flatMap { NSImage(data: Data($0.utf8)) } }
+    static let awakeImage = NSImage(data: Data(awake.utf8)) ?? NSImage()
+    static let asleepImage = NSImage(data: Data(asleep.utf8)) ?? NSImage()
+}
+
+/// One outfit of the logo.
+struct LogoTile: View {
+    let logo: ShelfLook.Logo
+    let isOn: Bool
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            TileFace(image: LogoArt.image(logo) ?? NSApp.applicationIconImage, title: logo.title, isOn: isOn, isLit: hover.isOn)
+        }
+        .buttonStyle(DipButtonStyle())
+        .animation(reduceMotion ? nil : Motion.pop, value: hover.isOn)
+        .onHover { hover.isOn = $0 }
+        .accessibilityLabel("\(logo.title) logo")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Something is under the sheet, and it is not ready yet.
+struct SecretTile: View {
+    @MainActor final class Sleeper: ObservableObject {
+        @Published private(set) var pokes = 0
+        @Published private(set) var isAsleep = false
+        private var nap: Task<Void, Never>?
+
+        func poke() {
+            pokes += 1
+            isAsleep = true
+            nap?.cancel()
+            nap = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(700))
+                guard !Task.isCancelled else { return }
+                self?.isAsleep = false
+            }
+        }
+    }
+
+    @StateObject private var sleeper = Sleeper()
+    @StateObject private var hover = HoverState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    static let words = ["???", "Not yet.", "Still not yet.", "Ow.", "Next time.", "It has a name."]
+
+    var body: some View {
+        Button(action: sleeper.poke) {
+            TileFace(image: sleeper.isAsleep ? LogoArt.asleepImage : LogoArt.awakeImage, title: Self.words[sleeper.pokes % Self.words.count], isOn: false, isLit: hover.isOn)
+        }
+        .buttonStyle(DipButtonStyle())
+        .animation(reduceMotion ? nil : Motion.pop, value: hover.isOn)
+        .onHover { hover.isOn = $0 }
+        .accessibilityLabel("Something that is not ready yet")
+    }
+}
+
+private struct TileFace: View {
+    let image: NSImage
+    let title: String
+    let isOn: Bool
+    let isLit: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(nsImage: image).resizable().interpolation(.high).frame(width: 52, height: 52)
+                .rotationEffect(.degrees(isLit && !reduceMotion ? -5 : 0))
+                .scaleEffect(isLit && !reduceMotion ? 1.06 : 1)
+            Text(title).font(.system(size: 10.5, weight: isOn ? .bold : .medium)).foregroundStyle(isOn ? .primary : .secondary)
+                .lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .padding(.vertical, 7)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .background(isOn ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
     }
 }
 

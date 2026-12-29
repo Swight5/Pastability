@@ -2,13 +2,15 @@ import AppKit
 import PastabilityCore
 import SwiftUI
 
-/// The color the strip under the wall describes: one from the wall, or one of yours.
+/// The color the strip under the wall describes: one from the wall, or one you saved.
 struct PickedColor: Equatable {
     var serial: String
     var name: String
     var color: ParsedColor
-    /// Set for a color of yours.
+    /// Set for a color you saved with an older version.
     var pin: ColorPin?
+    /// The color itself isn't on the wall. The serial and the name are its closest neighbor's.
+    var isBetween = false
 }
 
 // MARK: - What you can do with colors
@@ -19,15 +21,22 @@ extension PastabilityController {
         case .mine:
             colors.pins.first { $0.id == wall.selectedPin }.map { PickedColor(serial: $0.serial, name: $0.name, color: $0.color, pin: $0) }
         case .wall, .copied:
-            wall.selected.flatMap(ColorAtlas.color).map { PickedColor(serial: $0.serial, name: $0.name, color: $0.color) }
+            wall.selected.flatMap(ColorAtlas.color).map {
+                let color = wall.exact ?? $0.color
+                return PickedColor(serial: $0.serial, name: $0.name, color: color, isBetween: color.hexString != $0.hexString)
+            }
         }
     }
 
-    /// Copies the code of a color on the wall.
-    func copyColor(at number: Int) {
+    /// Copies a color on the wall, the way you chose unless a format is given.
+    func copyColor(at number: Int, as format: ColorFormat? = nil) {
         guard let color = ColorAtlas.color(number) else { return }
         wall.selected = number
-        copyColor(color.hexString, of: color.color, name: color.name)
+        copyColor(color.color, as: format)
+    }
+
+    func copyColor(_ color: ParsedColor, as format: ColorFormat? = nil) {
+        copyColor((format ?? settings.colorFormat).text(for: color), of: color)
     }
 
     func copySerial(_ serial: String) {
@@ -35,7 +44,7 @@ extension PastabilityController {
         wall.noteCopy(serial)
     }
 
-    /// Arrow keys move over the wall, or through your own colors.
+    /// Arrow keys move over the wall, or through the colors you saved.
     func stepColor(columns: Int = 0, rows: Int = 0) {
         guard wall.side == .mine else { return wall.step(columns: columns, rows: rows) }
         let pins = colors.matching(searchQuery)
@@ -44,30 +53,13 @@ extension PastabilityController {
         wall.selectedPin = pins[min(max(index + columns + rows * 5, 0), pins.count - 1)].id
     }
 
-    /// Copies what is picked. Used by ⌘C.
-    func copyPickedColor() {
+    /// Copies what is picked. Used by ⌘C, and by ⇧⌘C for an AI agent.
+    func copyPickedColor(as format: ColorFormat? = nil) {
         guard let picked = pickedColor else { return }
-        copyColor(picked.color.hexString, of: picked.color, name: picked.name)
+        copyColor(picked.color, as: format)
     }
 
-    // MARK: Pins
-
-    /// Starts a pin from a color on the wall. Nothing is saved until you say so.
-    func dropPin(on number: Int, surface: Surface) {
-        guard let color = ColorAtlas.color(number) else { return }
-        wall.selected = number
-        let draft = ColorDraft(number: colors.nextNumber, color: color.color, origin: .wall)
-        guard wall.isHoldingPin, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            wall.isHoldingPin = false
-            return open(draft, on: surface)
-        }
-        // Let the pin land before the form covers the wall.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            wall.isHoldingPin = false
-            withAnimation(Motion.glide) { open(draft, on: surface) }
-        }
-    }
+    // MARK: Mixing and saved colors
 
     func open(_ draft: ColorDraft, on surface: Surface) {
         wall.draftSurface = surface
@@ -79,21 +71,24 @@ extension PastabilityController {
         open(ColorDraft(number: colors.nextNumber, color: start, origin: .mixed), on: surface)
     }
 
+    /// Copies the mixed color and goes back to the wall, where its closest neighbor is picked.
+    func copyDraft(as format: ColorFormat? = nil) {
+        guard let draft = wall.draft, draft.isCodeValid else { return }
+        copyColor(draft.color, as: format)
+        wall.draft = nil
+        wall.show(draft.color)
+    }
+
+    /// Keeps the changes to a color you saved with an older version.
     func saveDraft() {
-        guard let draft = wall.draft else { return }
+        guard let draft = wall.draft, let id = draft.editing, var pin = colors.pins.first(where: { $0.id == id }) else { return }
         let typed = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = typed.isEmpty ? ColorPin.suggestedName(for: draft.color) : typed
         let note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let id = draft.editing, var pin = colors.pins.first(where: { $0.id == id }) {
-            (pin.hex, pin.name, pin.note) = (draft.color.hexString, name, note)
-            colors.update(pin)
-            wall.selectedPin = id
-            setCompleted("\(pin.serial) changed", symbol: "mappin")
-        } else {
-            let pin = colors.add(hex: draft.color.hexString, name: name, note: note, origin: draft.origin, sourceAppName: draft.source)
-            wall.selectedPin = pin.id
-            setCompleted("\(pin.serial) pinned", symbol: "mappin")
-        }
+        (pin.hex, pin.name, pin.note) = (draft.color.hexString, name, note)
+        colors.update(pin)
+        wall.selectedPin = id
+        setCompleted("\(pin.serial) changed", symbol: "paintpalette.fill")
         persistColors()
         wall.draft = nil
         wall.side = .mine
@@ -105,10 +100,11 @@ extension PastabilityController {
         colors.remove(pin.id)
         persistColors()
         if wall.selectedPin == pin.id { wall.selectedPin = nil }
+        if colors.pins.isEmpty { wall.side = .wall }
         offerUndo(UndoSnapshot(label: "\(pin.serial) deleted", restoredPin: (pin, index)))
     }
 
-    /// Opens the system's magnifier. The color under it becomes a pin, and its code is copied.
+    /// Opens the system's magnifier and copies the color under it.
     func pickColorFromScreen(on surface: Surface? = nil) {
         guard !isPickingColor else { return }
         isPickingColor = true
@@ -123,18 +119,19 @@ extension PastabilityController {
                     if surface == .island, wasOpen { self.reopenColors() }
                     return
                 }
-                let parsed = ParsedColor(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent)
-                if let surface {
-                    // Picked from the gallery: there is time to name it.
-                    if surface == .island { self.reopenColors() }
-                    self.open(ColorDraft(number: self.colors.nextNumber, color: parsed, origin: .screen, source: source), on: surface)
-                } else {
-                    let pin = self.colors.add(hex: parsed.hexString, name: ColorPin.suggestedName(for: parsed), origin: .screen, sourceAppName: source)
-                    self.persistColors()
-                    self.copyColor(pin.hex, of: parsed, name: pin.name)
-                    self.toastHUD.show(message: "\(pin.serial) pinned and \(pin.hex) copied", symbol: "mappin", color: Color(parsed))
-                }
+                self.takeFromScreen(ParsedColor(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent), source: source, on: surface)
             }
+        }
+    }
+
+    /// Copies a color from the screen. Picked from the gallery, it also shows where it would be on the wall.
+    func takeFromScreen(_ color: ParsedColor, source: String?, on surface: Surface?) {
+        copyColor(settings.colorFormat.text(for: color), of: color, from: source)
+        if let surface {
+            if surface == .island { reopenColors() }
+            wall.show(color)
+        } else {
+            toastHUD.show(message: "\(color.hexString) copied", symbol: "eyedropper", color: Color(color))
         }
     }
 
@@ -146,7 +143,7 @@ extension PastabilityController {
 
 // MARK: - The Colors gallery
 
-/// The wall, your own colors, or the colors you copied, with one toolbar for all three.
+/// The wall, the colors you copied, and any you saved with an older version, with one toolbar for all of them.
 struct ColorGallery<Copied: View>: View {
     @Bindable var controller: PastabilityController
     let surface: Surface
@@ -170,7 +167,6 @@ struct ColorGallery<Copied: View>: View {
                 copied
             }
         }
-        .onDisappear { wall.isHoldingPin = false }
     }
 
     private var strip: some View {
@@ -182,22 +178,12 @@ struct ColorGallery<Copied: View>: View {
             SlipSegments(
                 options: [
                     .init(value: .wall, title: "Wall", symbol: "square.grid.3x3.fill"),
-                    .init(value: .mine, title: controller.colors.pins.isEmpty ? "Mine" : "Mine \(controller.colors.pins.count)", symbol: "mappin"),
                     .init(value: .copied, title: "Copied", symbol: "doc.on.doc")
-                ],
-                selection: Binding(get: { wall.side }, set: { side in
-                    wall.isHoldingPin = false
-                    wall.side = side
-                })
+                ] + (controller.colors.pins.isEmpty ? [] : [.init(value: .mine, title: "Saved \(controller.colors.pins.count)", symbol: "tray.full")]),
+                selection: Binding(get: { wall.side }, set: { wall.side = $0 })
             )
             Spacer(minLength: 8)
-            StickerButton(doodle: .mappin, title: wall.isHoldingPin ? "Click a color" : "Drop a Pin", isOn: wall.isHoldingPin) {
-                withAnimation(anim) {
-                    wall.side = .wall
-                    wall.isHoldingPin.toggle()
-                }
-            }
-            .help("Collect a color from the wall")
+            FormatMenu(controller: controller)
             StickerButton(doodle: .dropper, title: "From Screen") { controller.pickColorFromScreen(on: surface) }
                 .help(controller.tip("Pick up any color you can see", .pickColor))
             StickerButton(doodle: .brush, title: "Mix") { withAnimation(anim) { controller.mixColor(on: surface) } }
@@ -216,6 +202,41 @@ struct ColorGallery<Copied: View>: View {
 
     private func zoomIn() {
         if wall.zoom < 1.05, let selected = wall.selected { wall.fly(to: selected) } else { wall.zoom(by: 1.8) }
+    }
+}
+
+/// What a click on the wall copies.
+private struct FormatMenu: View {
+    @Bindable var controller: PastabilityController
+    @StateObject private var hover = HoverState()
+    @Environment(\.slipTone) private var tone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Menu {
+            Picker("A click copies", selection: $controller.settings.colorFormat) {
+                ForEach(ColorFormat.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 5) {
+                Text("Copies \(controller.settings.colorFormat.title)").font(.system(size: 12, weight: .bold)).fixedSize()
+                Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .heavy))
+            }
+            .foregroundStyle(hover.isOn ? tone.text : tone.secondary)
+            .padding(.horizontal, 9)
+            .frame(height: 27)
+            .background(hover.isOn ? tone.fillHover : tone.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(DipButtonStyle(depth: 0.93))
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .animation(reduceMotion ? nil : Motion.snap, value: hover.isOn)
+        .onHover { hover.isOn = $0 }
+        .help("What a click on a color copies")
+        .accessibilityLabel("A click copies \(controller.settings.colorFormat.title)")
     }
 }
 
@@ -281,10 +302,10 @@ private struct ColorStrip: View {
 
     private var hint: (title: String, detail: String) {
         guard let found = controller.wall.matches else {
-            return ("\(ColorAtlas.count.formatted()) colors, each with its own number", "Click one to pick it. Double-click to copy it. Pinch or scroll to come closer.")
+            return ("\(ColorAtlas.count.formatted()) colors, each with its own number", "Click one and it’s copied. Pinch or scroll to come closer.")
         }
         if found.isEmpty { return ("Nothing on the wall matches", "Try a word like teal or dusty, a number like PB-0427, or a code like #E87E24.") }
-        return ("\(found.count.formatted()) colors match", "Click one to pick it, or drop a pin to keep it.")
+        return ("\(found.count.formatted()) colors match", "Click one and it’s copied.")
     }
 
     @ViewBuilder
@@ -303,10 +324,11 @@ private struct ColorStrip: View {
                 value(picked.serial, label: "serial number", isSerial: true) { controller.copySerial(picked.serial) }
                 if let note = about(picked) { Text(note).font(.system(size: 11.5)).foregroundStyle(tone.tertiary) }
             }
-            HStack(spacing: 4) {
-                ForEach([picked.color.hexString, picked.color.rgbString, picked.color.hslString, picked.color.oklchString], id: \.self) { code in
-                    value(code, label: "code") { controller.copyColor(code, of: picked.color, name: picked.name) }
-                }
+            // All of them where there is room. A code that is cut off helps nobody.
+            ViewThatFits(in: .horizontal) {
+                codes([.hex, .rgb, .hsl, .oklch], of: picked.color)
+                codes([.hex, .rgb, .oklch], of: picked.color)
+                codes([.hex, .rgb], of: picked.color)
             }
         }
         .lineLimit(1)
@@ -319,19 +341,24 @@ private struct ColorStrip: View {
             SlipIconButton(symbol: "trash", label: "Delete", isDanger: true, size: 30) {
                 withAnimation(reduceMotion ? nil : Motion.glide) { controller.deletePin(pin) }
             }
-        } else {
-            Button("Pin It") {
-                withAnimation(reduceMotion ? nil : Motion.glide) {
-                    if let number = controller.wall.selected { controller.dropPin(on: number, surface: surface) }
-                }
-            }
-            .buttonStyle(.slip(.primary))
-            .help("Add it to your colors, with a name and a note")
         }
+        let isCopied = controller.wall.justCopied == ColorFormat.agent.text(for: picked.color)
+        Button(isCopied ? "Copied" : "Copy for AI") { controller.copyColor(picked.color, as: .agent) }
+            .buttonStyle(.slip(.primary))
+            .help("One line that tells an AI agent the exact color (⇧⌘C)")
+    }
+
+    private func codes(_ formats: [ColorFormat], of color: ParsedColor) -> some View {
+        HStack(spacing: 4) {
+            ForEach(formats) { format in
+                value(format.text(for: color), label: "\(format.title) code") { controller.copyColor(color, as: format) }
+            }
+        }
+        .fixedSize()
     }
 
     private func about(_ picked: PickedColor) -> String? {
-        guard let pin = picked.pin else { return nil }
+        guard let pin = picked.pin else { return picked.isBetween ? "is the closest on the wall" : nil }
         if !pin.note.isEmpty { return pin.note }
         let day = pin.createdAt.formatted(date: .abbreviated, time: .omitted)
         return pin.sourceAppName.map { "From \($0), \(day)" } ?? day
@@ -399,7 +426,7 @@ private struct ReadableOn: View {
     }
 }
 
-// MARK: - Your colors
+// MARK: - Colors saved with an older version
 
 private struct MyColors: View {
     let controller: PastabilityController
@@ -410,11 +437,7 @@ private struct MyColors: View {
         let pins = controller.colors.matching(controller.searchQuery)
         if pins.isEmpty {
             VStack(spacing: 10) {
-                EmptyNote(
-                    doodle: .mappin,
-                    title: controller.colors.pins.isEmpty ? "No colors pinned yet" : "No color of yours matches",
-                    message: controller.colors.pins.isEmpty ? "Drop a pin on the wall, pick a color from your screen, or mix your own. Each one gets a number." : "Search for a name, a note, a code or a number like MY-0001."
-                ) { EmptyView() }
+                EmptyNote(doodle: .palette, title: "No saved color matches", message: "Search for a name, a note, a code or a number like MY-0001.") { EmptyView() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -439,7 +462,7 @@ private struct MyColors: View {
     }
 }
 
-/// A paint chip with a pin through it.
+/// A paint chip.
 private struct PinCard: View {
     let pin: ColorPin
     let controller: PastabilityController
@@ -450,7 +473,7 @@ private struct PinCard: View {
 
     var body: some View {
         let isOn = controller.wall.selectedPin == pin.id
-        let isCopied = isOn && controller.wall.justCopied == pin.color.hexString
+        let isCopied = isOn && controller.wall.justCopied != nil
         let radius = min(Brand.corner, 14)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         VStack(spacing: 0) {
@@ -475,7 +498,6 @@ private struct PinCard: View {
         .background {
             shape.fill(Brand.cobalt).overlay(shape.stroke(Brand.ink, lineWidth: 2)).offset(x: isOn ? -5 : 0, y: isOn ? -5 : 0)
         }
-        .overlay(alignment: .top) { DoodleView(doodle: .mappin, size: 26, isLively: hover.isOn).offset(y: -15) }
         .overlay {
             if isCopied { CopiedBurst(size: 58, seed: Theme.shared.look.bursts ? pin.number : nil).transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity)) }
         }
@@ -486,10 +508,9 @@ private struct PinCard: View {
         .animation(reduceMotion ? nil : Motion.peel, value: isOn)
         .animation(reduceMotion ? nil : Motion.pop, value: isCopied)
         .onHover { hover.isOn = $0 }
-        .simultaneousGesture(TapGesture(count: 2).onEnded { controller.copyPickedColor() })
-        .onTapGesture { controller.wall.selectedPin = pin.id }
+        .onTapGesture { copy() }
         .contextMenu {
-            Button("Copy Code") { controller.wall.selectedPin = pin.id; controller.copyPickedColor() }
+            ForEach(ColorFormat.allCases) { format in Button("Copy \(format.title)") { copy(as: format) } }
             Button("Copy Serial Number") { controller.copySerial(pin.serial) }
             Button("Find on the Wall") {
                 withAnimation(reduceMotion ? nil : Motion.glide) {
@@ -504,13 +525,18 @@ private struct PinCard: View {
         .accessibilityElement()
         .accessibilityLabel("\(pin.name), \(pin.serial), \(pin.color.hexString)")
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { controller.wall.selectedPin = pin.id }
+        .accessibilityAction { copy() }
+    }
+
+    private func copy(as format: ColorFormat? = nil) {
+        controller.wall.selectedPin = pin.id
+        controller.copyPickedColor(as: format)
     }
 }
 
 // MARK: - Making a color
 
-/// Names a pinned color, or mixes a new one.
+/// Mixes a color to copy, or changes one you saved.
 struct ColorComposer: View {
     @Bindable var controller: PastabilityController
     @FocusState private var focus: Field?
@@ -552,35 +578,48 @@ struct ColorComposer: View {
                 }
             }
             .frame(width: 180)
-            VStack(alignment: .leading, spacing: 11) {
+            VStack(alignment: .leading, spacing: value.editing == nil ? 16 : 11) {
                 HStack(spacing: 8) {
-                    TextField("Name", text: Binding(get: { value.name }, set: { draft.wrappedValue.name = $0; draft.wrappedValue.isNamed = !$0.isEmpty }))
-                        .fieldBox().focused($focus, equals: .name)
+                    if value.editing != nil {
+                        TextField("Name", text: Binding(get: { value.name }, set: { draft.wrappedValue.name = $0; draft.wrappedValue.isNamed = !$0.isEmpty }))
+                            .fieldBox().focused($focus, equals: .name)
+                    }
                     TextField("#RRGGBB", text: Binding(get: { value.code }, set: { draft.wrappedValue.type($0) }))
-                        .fieldBox().focused($focus, equals: .code).frame(width: 128)
+                        .fieldBox().focused($focus, equals: .code).frame(width: value.editing == nil ? 220 : 128)
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(value.isCodeValid ? .clear : tone.danger, lineWidth: 1.5))
                         .help("Any color code works: hex, rgb() or hsl()")
                         .accessibilityLabel("Color code")
                 }
                 sliders(value)
-                TextField("Note: where it’s from, what it’s for", text: draft.note, axis: .vertical)
-                    .lineLimit(4, reservesSpace: true).fieldBox().focused($focus, equals: .note)
+                if value.editing != nil {
+                    TextField("Note: where it’s from, what it’s for", text: draft.note, axis: .vertical)
+                        .lineLimit(4, reservesSpace: true).fieldBox().focused($focus, equals: .note)
+                }
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     closest(value)
                     Spacer(minLength: 0)
                     Button("Cancel") { withAnimation(reduceMotion ? nil : Motion.glide) { controller.wall.draft = nil } }.buttonStyle(.slip())
-                    Button(value.editing == nil ? "Save Color" : "Save Changes") { save() }.buttonStyle(.slip(.primary)).disabled(!value.isCodeValid)
+                    if value.editing == nil {
+                        Button("Copy for AI") { copy(as: .agent) }.buttonStyle(.slip()).disabled(!value.isCodeValid)
+                    }
+                    Button(value.editing == nil ? "Copy Color" : "Save Changes", action: finish).buttonStyle(.slip(.primary)).disabled(!value.isCodeValid)
                 }
             }
         }
-        .onSubmit(save)
-        .onAppear { focus = .name }
+        .onSubmit(finish)
+        .onAppear { focus = value.editing == nil ? .code : .name }
     }
 
-    private func save() {
+    /// Return copies a new color and saves an old one.
+    private func finish() {
+        guard draft.wrappedValue.editing != nil else { return copy() }
         guard draft.wrappedValue.isCodeValid else { return }
         withAnimation(reduceMotion ? nil : Motion.glide) { controller.saveDraft() }
+    }
+
+    private func copy(as format: ColorFormat? = nil) {
+        withAnimation(reduceMotion ? nil : Motion.glide) { controller.copyDraft(as: format) }
     }
 
     private func swatch(_ value: ColorDraft) -> some View {
@@ -591,7 +630,7 @@ struct ColorComposer: View {
                 Halftone(color: value.color.luminance > 0.3 ? Brand.ink.opacity(0.13) : Brand.paper.opacity(0.13), spacing: 9, largest: 3)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(value.serial).font(.system(size: 15, weight: .black)).foregroundStyle(Brand.ink)
+                Text(value.editing == nil ? value.color.hexString : value.serial).font(.system(size: 15, weight: .black)).foregroundStyle(Brand.ink)
                 Text(origin(value)).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(SlipTone.paper.secondary).lineLimit(1)
             }
             .padding(.horizontal, 12)
@@ -602,14 +641,14 @@ struct ColorComposer: View {
         .clipShape(shape)
         .overlay(shape.stroke(Brand.ink, lineWidth: 2.5))
         .background { shape.fill(Brand.cobalt).overlay(shape.stroke(Brand.ink, lineWidth: 2.5)).offset(x: -6, y: -6) }
-        .overlay(alignment: .top) { DoodleView(doodle: .mappin, size: 40, isLively: true).offset(y: -20) }
-        .padding(.top, 16)
+        .padding(.top, 6)
         .padding(.leading, 6)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(value.serial), \(value.color.hexString)")
     }
 
     private func origin(_ value: ColorDraft) -> String {
+        guard value.editing != nil else { return value.name }
         let day = value.date.formatted(date: .abbreviated, time: .omitted)
         switch value.origin {
         case .screen: return value.source.map { "From \($0), \(day)" } ?? "From your screen, \(day)"

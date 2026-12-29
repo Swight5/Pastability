@@ -231,6 +231,38 @@ struct PastabilitySelfTest {
         let withColors = try store.readBackup(at: store.writeBackup(items: [], colors: mine))
         assertCheck(withColors.colors?.pins.count == 3, "Backups hold your colors")
 
+        // 12b. Copying a color
+        assertCheck(ColorFormat.allCases.map(\.title) == ["Hex", "RGB", "HSL", "OKLCH", "For AI"], "Five ways to copy a color")
+        assertCheck(ColorFormat.hex.text(for: orange) == "#E87E24" && ColorFormat.rgb.text(for: orange) == "rgb(232, 126, 36)", "Copies hex and RGB")
+        assertCheck(ColorFormat.hsl.text(for: orange) == "hsl(28, 81%, 53%)" && ColorFormat.oklch.text(for: orange) == "oklch(69.9% 0.161 54.7)", "Copies HSL and OKLCH")
+        assertCheck(
+            ColorFormat.agent.text(for: orange) == "#E87E24 (exactly this color: rgb(232, 126, 36), hsl(28, 81%, 53%), oklch(69.9% 0.161 54.7); text on it in #000000, contrast 7.4:1)",
+            "Tells an AI agent the exact color and which text reads on it: \(ColorFormat.agent.text(for: orange))"
+        )
+        assertCheck(ColorFormat.agent.text(for: ParsedColor(hex: "#2473D8")!).hasSuffix("text on it in #FFFFFF, contrast 4.6:1)"), "Picks white text for a dark color: \(ColorFormat.agent.text(for: ParsedColor(hex: "#2473D8")!))")
+        assertCheck(ColorFormat.allCases.allSatisfy { !$0.text(for: orange).contains("\n") }, "Every way fits on one line")
+        var sum: UInt64 = 0xcbf2_9ce4_8422_2325
+        for number in 1...ColorAtlas.count {
+            for format in ColorFormat.allCases {
+                for byte in (format.text(for: ColorAtlas.color(number)!.color) + "\n").utf8 { sum = (sum ^ UInt64(byte)) &* 0x100_0000_01b3 }
+            }
+        }
+        assertCheck(String(sum, radix: 16) == "560b1dd7102a8f38", "All 5,400 colors are written exactly like on Windows and Linux: \(String(sum, radix: 16))")
+        try Data("{\"colorFormat\":\"cmyk\"}".utf8).write(to: store.settingsFileURL)
+        assertCheck(store.loadSettings().colorFormat == .hex, "A way it doesn't know becomes hex")
+        try store.saveSettings(PastabilitySettings(colorFormat: .agent))
+        assertCheck(store.loadSettings().colorFormat == .agent, "Remembers how you copy colors")
+
+        // 12c. Only you can read it
+        func mode(_ url: URL) throws -> Int { (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0 }
+        try store.saveClips([ClipItem(kind: .text, title: "Mine", textContent: "Mine")])
+        let kept = try [store.clipsFileURL, store.settingsFileURL, store.colorsFileURL].map(mode)
+        assertCheck(kept == [0o600, 0o600, 0o600], "Your files can only be read by you: \(kept.map { String($0, radix: 8) })")
+        let folders = try [store.baseDirectory, store.imagesDirectory].map(mode)
+        assertCheck(folders == [0o700, 0o700], "So can the folders they are in: \(folders.map { String($0, radix: 8) })")
+        let picture = try store.imageURL(for: store.saveImageData(Data([1, 2, 3]), id: UUID()))
+        assertCheck(try mode(picture) == 0o600, "And your pictures")
+
         // 13. The look
         try Data("{\"look\":{\"cardWidth\":9000,\"accentHex\":\"nope\",\"icons\":\"holograms\",\"gap\":4},\"shortcuts\":{\"studio\":null,\"warp\":{\"keyCode\":1,\"modifiers\":9}}}".utf8).write(to: store.settingsFileURL)
         let odd = store.loadSettings()
@@ -245,6 +277,13 @@ struct PastabilitySelfTest {
         look.galleryOrder = ["code", "gone", "all"]
         assertCheck(look.ordered(["all", "pinned", "code"]) == ["code", "all", "pinned"], "Orders galleries and adds new ones at the end")
         assertCheck(ShelfLook.limits.count == 15, "Every number has limits")
+
+        var dressed = ShelfLook()
+        dressed.logo = .noodle
+        let reopened = try? JSONDecoder().decode(ShelfLook.self, from: JSONEncoder().encode(dressed))
+        assertCheck(reopened?.logo == .noodle && dressed.wearing(LookPreset.all[1]).logo == .noodle, "Your logo is saved, and an ink set leaves it alone")
+        let unknown = try? JSONDecoder().decode(ShelfLook.self, from: Data(#"{"logo":"moustache","gap":12}"#.utf8))
+        assertCheck(unknown?.logo == .original && unknown?.gap == 12, "A logo this version doesn't know becomes the original")
 
         // 14. Shortcuts
         var keys = ShortcutMap.standard

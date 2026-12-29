@@ -397,7 +397,7 @@ struct Hairline: View {
 struct AppMark: View {
     var size: CGFloat = 28
     var body: some View {
-        Image(nsImage: NSApp.applicationIconImage)
+        Image(nsImage: Theme.shared.mark ?? NSApp.applicationIconImage)
             .resizable()
             .interpolation(.high)
             .frame(width: size, height: size)

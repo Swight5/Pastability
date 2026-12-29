@@ -134,7 +134,7 @@ Nothing is deleted or hidden when a trial ends.
 * `site`: the website, plain HTML, CSS and JavaScript
 * `logo-kit`: logo, icons and brand notes
 
-Development builds can draw every screen with made-up clips, without touching your own: `swift run Pastability --snapshots <folder>`. `--check-capture` tests capture, drops and ZIPs, `--check-shelf` drives the shelf's window with a made-up pointer, `--check-wall` tests the color wall, `--check-personal` the quiz, looks and shortcuts, and `--check-typing` needs the keyboard for a moment.
+Development builds can draw every screen with made-up clips, without touching your own: `swift run Pastability --snapshots <folder>`. `--check-capture` tests capture, drops and ZIPs, `--check-shelf` drives the shelf's window with a made-up pointer, `--check-tab` measures the closed tab in every state, `--check-wall` tests the color wall, `--check-personal` the quiz, looks and shortcuts, and `--check-typing` needs the keyboard for a moment.
 
 ## License
 

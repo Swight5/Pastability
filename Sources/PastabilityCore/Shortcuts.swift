@@ -44,7 +44,7 @@ public enum ShortcutAction: String, Codable, Sendable, CaseIterable, Identifiabl
         case .shelfToo: "The shelf, second way"
         case .studio: "Open or close the studio"
         case .screenText: "Copy text from the screen"
-        case .pickColor: "Drop a color pin"
+        case .pickColor: "Copy a color from the screen"
         case .pasteNext: "Paste next in the queue"
         case .quickPaste: "Paste a recent clip, 1 to 9"
         }

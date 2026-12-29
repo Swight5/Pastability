@@ -5,6 +5,24 @@ public struct ShelfLook: Codable, Equatable, Sendable {
     /// What stands for a gallery: a sticker, a plain symbol, or only its name.
     public enum Icons: String, Codable, Sendable, CaseIterable { case stickers, symbols, none }
 
+    /// The logo, in one of its outfits.
+    public enum Logo: String, Codable, Sendable, CaseIterable {
+        case original, night, blueprint, sunday, noodle, pixel
+
+        public var title: String {
+            switch self {
+            case .original: "Original"
+            case .night: "Night Shift"
+            case .blueprint: "Blueprint"
+            case .sunday: "Sunday Comic"
+            case .noodle: "Al Dente"
+            case .pixel: "8-Bit"
+            }
+        }
+    }
+
+    public var logo = Logo.original
+
     // Inks
     /// The folded corner, main buttons and highlights.
     public var accentHex = "#E87E24"
@@ -56,13 +74,14 @@ public struct ShelfLook: Codable, Equatable, Sendable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case accentHex, copyHex, dashHex, paperHex, shelfWidth, cardWidth, cardHeight, sideScale, gap, corner, outline, lean, textScale
+        case logo, accentHex, copyHex, dashHex, paperHex, shelfWidth, cardWidth, cardHeight, sideScale, gap, corner, outline, lean, textScale
         case dots, icons, showsNames, showsNumbers, showsDetails, bursts, speed, bounce, openDelay, closeDelay
         case galleryOrder, hiddenGalleries, stickers, wallHue
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        logo = c.value(.logo, or: logo)
         accentHex = c.value(.accentHex, or: accentHex)
         copyHex = c.value(.copyHex, or: copyHex)
         dashHex = c.value(.dashHex, or: dashHex)

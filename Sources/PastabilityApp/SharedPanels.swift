@@ -88,15 +88,13 @@ struct ClipKeyCommands: View {
                 if onColors { controller.copyPickedColor() } else if let active { controller.copyBackItem(active) }
             }
             .keyboardShortcut("c", modifiers: .command)
+            Button("") { if onColors { controller.copyPickedColor(as: .agent) } }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
             Button("") { if !onColors, active != nil { onTransform() } }
                 .keyboardShortcut("k", modifiers: .command)
             Button("") {
                 withAnimation(reduceMotion ? nil : Motion.glide) {
-                    if !onColors {
-                        if let active { controller.togglePin(active) }
-                    } else if controller.wall.side == .wall, let number = controller.wall.selected {
-                        controller.dropPin(on: number, surface: isShelf ? .island : .studio)
-                    }
+                    if !onColors, let active { controller.togglePin(active) }
                 }
             }
             .keyboardShortcut("p", modifiers: .command)

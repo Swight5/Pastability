@@ -1,8 +1,8 @@
-// A picture of your screen with a map pin on it. The pin's window shows the dots under its tip up close.
+// A picture of your screen with a lens on it. The lens shows the dots under its tip up close.
 import { $, ask, wear } from './kit.js'
 import { Atlas, clamp, hexOf } from '../core/color.js'
 
-const across = 11 // Dots across the pin's window.
+const across = 11 // Dots across the lens.
 const atlas = new Atlas(window.colorAtlasData), screen = $('#screen'), glass = $('#glass').getContext('2d'), tip = $('#tip')
 let picture, pixels, at = null, color = null, isDone = false
 
@@ -33,28 +33,28 @@ function look() {
   tip.querySelector('i').style.background = hex
   tip.querySelector('b').textContent = `${hex} ${atlas.suggestedName(color)}`
   tip.querySelector('small').textContent = `Closest on the wall: ${Atlas.serial(number)}`
-  // Near the top, the pin hangs upside down, so its window never leaves the screen.
-  const isLow = at.y < 226, box = tip.getBoundingClientRect(), pin = $('#pin')
-  pin.style.transform = `translate(${at.x}px, ${at.y}px)${isLow ? ' rotate(180deg)' : ''}`
+  // Near the top, the lens hangs upside down, so it never leaves the screen.
+  const isLow = at.y < 226, box = tip.getBoundingClientRect(), lens = $('#lens')
+  lens.style.transform = `translate(${at.x}px, ${at.y}px)${isLow ? ' rotate(180deg)' : ''}`
   $('#glass').style.transform = isLow ? 'rotate(180deg)' : ''
   tip.style.transform = `translate(${clamp(at.x - box.width / 2, 12, innerWidth - box.width - 12)}px, ${isLow ? Math.max(at.y - box.height - 16, 12) : Math.min(at.y + 18, innerHeight - box.height - 12)}px)`
   if (isLow && at.y < box.height + 28) tip.style.transform = `translate(${at.x + 110 + box.width > innerWidth ? at.x - 110 - box.width : at.x + 110}px, 14px)`
 }
-function drop() {
+function take() {
   if (!color || isDone) return
   isDone = true
   document.body.classList.add('dropped')
-  setTimeout(() => ask('picked', { hex: hexOf(color), name: atlas.suggestedName(color) }), 230)
+  setTimeout(() => ask('picked', { hex: hexOf(color) }), 230)
 }
 
 addEventListener('pointermove', event => { at = { x: event.clientX, y: event.clientY }; look() })
 document.documentElement.addEventListener('mouseleave', () => { if (!isDone) document.body.classList.remove('on') })
-addEventListener('pointerdown', event => { if (event.button) return ask('picked', null); at = { x: event.clientX, y: event.clientY }; load.then(() => { look(); drop() }) })
+addEventListener('pointerdown', event => { if (event.button) return ask('picked', null); at = { x: event.clientX, y: event.clientY }; load.then(() => { look(); take() }) })
 addEventListener('contextmenu', event => event.preventDefault())
 addEventListener('keydown', event => {
   const { key, shiftKey } = event, step = shiftKey ? 10 : 1
   if (key === 'Escape') return ask('picked', null)
-  if (key === 'Enter' || key === ' ') return drop()
+  if (key === 'Enter' || key === ' ') return take()
   const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[key]
   if (!move) return
   event.preventDefault()

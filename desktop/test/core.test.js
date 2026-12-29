@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import * as color from '../core/color.js'
 import * as clips from '../core/clips.js'
@@ -48,6 +48,26 @@ test('colors read and write every common form', () => {
   assert.equal(color.hslOf(color.parseHex('#E87E24')), 'hsl(28, 81%, 53%)')
   assert.equal(color.rgbOf(color.parseHex('#E87E24')), 'rgb(232, 126, 36)')
   for (const wrong of ['#12345', 'rgb(300, 1, 1)', 'rgb(1,2)', 'orange', '#ggg', 'hsl(2)']) assert.equal(color.parseColor(wrong), null, wrong)
+})
+
+test('a color can be copied five ways, and one of them is for an AI agent', () => {
+  const orange = color.parseHex('#E87E24'), ways = Object.values(color.formats)
+  assert.deepEqual(ways.map(way => way.title), ['Hex', 'RGB', 'HSL', 'OKLCH', 'For AI'])
+  assert.deepEqual(ways.slice(0, 4).map(way => way.write(orange)), ['#E87E24', 'rgb(232, 126, 36)', 'hsl(28, 81%, 53%)', 'oklch(69.9% 0.161 54.7)'])
+  assert.equal(color.formats.agent.write(orange), '#E87E24 (exactly this color: rgb(232, 126, 36), hsl(28, 81%, 53%), oklch(69.9% 0.161 54.7); text on it in #000000, contrast 7.4:1)')
+  assert.match(color.formats.agent.write(color.parseHex('#2473D8')), /text on it in #FFFFFF, contrast 4\.6:1\)$/)
+})
+
+test('all 5,400 colors are written exactly like on the Mac', () => {
+  let sum = 0xcbf29ce484222325n
+  for (let number = 1; number <= atlas.count; number++) for (const { write } of Object.values(color.formats)) for (const byte of Buffer.from(write(color.parseHex(atlas.hex(number))) + '\n')) sum = BigInt.asUintN(64, (sum ^ BigInt(byte)) * 0x100000001b3n)
+  assert.equal(sum.toString(16), '560b1dd7102a8f38')
+})
+
+test('a color copied from the wall is kept as a color, however it is written', () => {
+  const words = color.formats.agent.write(color.parseHex('#E87E24')), clip = clips.fromColor('#E87E24', words, { app: 'Color wall' })
+  assert.deepEqual([clip.kind, clip.color, clip.title, clip.app, clip.text], ['color', '#E87E24', '#E87E24', 'Color wall', words])
+  assert.notEqual(clip.hash, clips.fromColor('#E87E24', '#E87E24').hash)
 })
 
 test('your own colors get numbers that are never used twice', () => {
@@ -96,6 +116,13 @@ test('the pile keeps its order, limit, pins and galleries', () => {
 test('ages read naturally', () => {
   const now = new Date(2026, 11, 26, 15).getTime(), hour = 3600000
   assert.deepEqual([0, hour / 10, 3 * hour, 24 * hour, 72 * hour].map(ago => clips.age(now - ago, now)), ['now', '6m', '3h', 'Yesterday', 'Wednesday'])
+})
+
+test('your logo is kept, and one this version doesn’t know becomes the original', () => {
+  assert.equal(look.tidyLook({ logo: 'noodle' }).logo, 'noodle')
+  assert.equal(look.wear(look.tidyLook({ logo: 'pixel' }), look.presets[1]).logo, 'pixel')
+  assert.equal(look.tidyLook({ logo: 'moustache' }).logo, 'original')
+  for (const { key } of look.logos) if (key !== 'original') assert.ok(existsSync(new URL(`../ui/logo-${key}.svg`, import.meta.url)), key)
 })
 
 test('a look is always usable, whatever was saved', () => {

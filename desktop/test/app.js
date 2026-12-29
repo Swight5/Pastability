@@ -109,37 +109,50 @@ const groups = {
     const find = value => js(shelf, `const field = document.querySelector('#search'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input')); await new Promise(done => setTimeout(done, 350)); return document.querySelector('.details').textContent`)
     await check('a serial number finds its color', async () => { const text = await find('PB-0427'); ok(text.includes('PB-0427') && /#[0-9A-F]{6}/.test(text), text) })
     await check('a word finds many, a code finds the closest', async () => { ok((await find('teal')).includes('211 colors match')); ok(/PB-\d{4}/.test(await find('#E87E24'))); ok((await find('qqq')).includes('Nothing matches')) })
-    await check('a click picks, a double-click copies the code', async () => {
-      await find(''); const [x, y] = await js(shelf, "const box = document.querySelector('.colors').getBoundingClientRect(); return [box.left + 330, box.top + 90]")
-      await click(shelf, x, y); const serial = await js(shelf, "document.querySelector('.serial').textContent"); ok(/^PB-\d{4}$/.test(serial), serial)
-      await click(shelf, x, y, { count: 2 }); await wait(150); ok(/^#[0-9A-F]{6}$/.test(t.board.item.all['text/plain']))
+    await check('a code shows that exact color, not its neighbor', async () => { const text = await find('#12AB9F'); ok(text.includes('#12AB9F') && text.includes('closest on the wall'), text); const serial = await find('427'); ok(serial.includes('PB-0427') && !serial.includes('closest'), serial) })
+    const copied = () => t.board.item.all['text/plain'], place = (x, y) => js(shelf, `const box = document.querySelector('.colors').getBoundingClientRect(); return [box.left + ${x}, box.top + ${y}]`)
+    await check('one click copies the code and keeps it as a color', async () => {
+      await find(''); await click(shelf, ...await place(330, 90)); await wait(200)
+      const serial = await js(shelf, "document.querySelector('.serial').textContent"); ok(/^PB-\d{4}$/.test(serial), serial); ok(/^#[0-9A-F]{6}$/.test(copied()), copied())
+      deepEqual([t.vault.clips[0].kind, t.vault.clips[0].color], ['color', copied()])
     })
-    await check('the serial number itself can be copied', async () => { await clickOn(shelf, '.serial'); await wait(150); ok(/^PB-\d{4}$/.test(t.board.item.all['text/plain'])) })
-    await check('Pin It gives it a number of your own', async () => { await clickOn(shelf, '.details .main'); await wait(250); equal(t.vault.colors.pins.length, 1); equal(t.vault.colors.pins[0].number, 1); ok((await js(shelf, "document.querySelector('.details').textContent")).includes('MY-0001')) })
-    await check('Drop a Pin pins the next color you click', async () => {
-      await js(shelf, "document.querySelector('.wall-bar .button').click()"); const [x, y] = await js(shelf, "const box = document.querySelector('.colors').getBoundingClientRect(); return [box.left + 150, box.top + 40]")
-      await click(shelf, x, y); await wait(250); equal(t.vault.colors.pins.length, 2); equal(t.vault.colors.pins[0].number, 2)
+    await check('a click copies it the way you chose', async () => {
+      t.vault.set({ colorFormat: 'rgb' }); await wait(200); await click(shelf, ...await place(200, 60)); await wait(200); ok(/^rgb\(\d+, \d+, \d+\)$/.test(copied()), copied()); equal(t.vault.clips[0].kind, 'color')
+      t.vault.set({ colorFormat: 'hex' }); await wait(200)
     })
-    await check('mixing saves the color, its name and its note', async () => {
+    await check('Copy for AI explains the exact color', async () => { await clickOn(shelf, '.details .main'); await wait(200); ok(/^#[0-9A-F]{6} \(exactly this color: .*contrast \d+\.\d:1\)$/.test(copied()), copied()); equal(t.vault.clips[0].title, copied().slice(0, 7)) })
+    await check('Ctrl+Shift+C does the same', async () => { await js(shelf, "document.querySelector('.colors').focus()"); await press(shelf, 'c', ['control']); await wait(200); ok(/^#[0-9A-F]{6}$/.test(copied()), copied()); await press(shelf, 'C', ['control', 'shift']); await wait(200); ok(copied().includes('exactly this color'), copied()) })
+    await check('the serial number itself can be copied', async () => { await clickOn(shelf, '.serial'); await wait(150); ok(/^PB-\d{4}$/.test(copied())) })
+    await check('mixing copies the color', async () => {
       await js(shelf, "[...document.querySelectorAll('.wall-bar .button')].find(each => each.textContent.includes('Mix')).click()"); await wait(200)
-      await js(shelf, "const code = document.querySelector('.code'); code.value = '#12ab9f'; code.oninput(); document.querySelector('.names input').value = 'Lagoon'; document.querySelector('.mix-right textarea').value = 'For the boat'; document.querySelector('.mix-right').requestSubmit()"); await wait(300)
-      const [pin] = t.vault.colors.pins; deepEqual([pin.hex, pin.name, pin.note, pin.number], ['#12AB9F', 'Lagoon', 'For the boat', 3])
-      ok((await js(shelf, "document.querySelector('.swatch-card').textContent")).includes('MY-0003'))
+      await js(shelf, "const code = document.querySelector('.code'); code.value = '#12ab9f'; code.oninput(); document.querySelector('.mix-right').requestSubmit()"); await wait(300)
+      equal(copied(), '#12AB9F'); equal(await js(shelf, "document.querySelector('.mixer').hidden"), true)
     })
-    await check('a deleted pin can come back, and its number is never used again', async () => {
-      const [pin] = t.vault.colors.pins; t.vault.removeColor(pin.id); const next = t.vault.addColor({ hex: '#000000' }); equal(next.serial, 'MY-0004'); t.vault.removeColor(next.id); t.vault.restore(); ok(t.vault.colors.pins.some(each => each.id === next.id))
+    await check('nothing was pinned along the way', () => equal(t.vault.colors.pins.length, 0))
+    await check('colors saved with an older version are still there and can be changed', async () => {
+      equal(await js(shelf, "document.querySelector('.wall-bar').textContent.includes('Saved')"), false)
+      t.vault.addColor({ hex: '#0A8F86', name: 'Harbour', origin: 'screen' }); await wait(250)
+      await js(shelf, "[...document.querySelectorAll('.wall-bar button')].find(each => each.textContent.startsWith('Saved')).click()"); await wait(200)
+      await js(shelf, "document.querySelector('.swatch-card').click()"); await wait(200); equal(copied(), '#0A8F86')
+      await js(shelf, "document.querySelector('.swatch-card').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })); [...document.querySelectorAll('.menu button')].find(each => each.textContent.includes('Change')).click()"); await wait(200)
+      await js(shelf, "document.querySelector('.names input').value = 'Lagoon'; document.querySelector('.names input').oninput(); document.querySelector('.mix-right').requestSubmit()"); await wait(300)
+      deepEqual([t.vault.colors.pins[0].hex, t.vault.colors.pins[0].name], ['#0A8F86', 'Lagoon'])
+    })
+    await check('a deleted one can come back, and its number is never used again', async () => {
+      const [pin] = t.vault.colors.pins; t.vault.removeColor(pin.id); const next = t.vault.addColor({ hex: '#000000' }); equal(next.serial, 'MY-0002'); t.vault.removeColor(next.id); t.vault.restore(); ok(t.vault.colors.pins.some(each => each.id === next.id))
+      t.vault.removeColor(next.id); await wait(250); ok(!(await js(shelf, "document.querySelector('.wall-bar').textContent")).includes('Saved'))
     })
     await check('coming closer shows the numbers, and 0 shows everything again', async () => {
       await js(shelf, "document.querySelector('.choice button').click()"); const zoom = () => js(shelf, "document.querySelector('.icon[title=\"Further away\"]').disabled")
       equal(await zoom(), true); await js(shelf, "document.querySelector('.icon[title=Closer]').click()"); await wait(400); equal(await zoom(), false)
       await js(shelf, "document.querySelector('.colors').focus()"); await press(shelf, '0', ['control']); await wait(400); equal(await zoom(), true)
     })
-    await check('a pin dropped on the screen reads the right dot', async () => {
+    await check('a color from the screen is copied exactly', async () => {
       t.screen = paintedScreen(1512, 982, (x, y) => [x < 756 ? 46 : 200, y < 491 ? 196 : 30, 122])
       t.pickColor(); ok(await until(() => t.windows.pick)); const { pick } = t.windows; await ready(pick); await wait(300)
       const { width, height } = pick.getContentBounds(); await click(pick, width * 0.25, height * 0.75); ok(await until(() => !t.windows.pick, 3000))
-      await wait(400); deepEqual([t.vault.colors.pins[0].hex, t.vault.colors.pins[0].origin], ['#2E1E7A', 'screen'])
-      equal(await js(shelf, "document.querySelector('.code').value"), '#2E1E7A')
+      await wait(400); equal(copied(), '#2E1E7A'); equal(t.vault.colors.pins.length, 0); deepEqual([t.vault.clips[0].kind, t.vault.clips[0].color], ['color', '#2E1E7A'])
+      ok((await js(shelf, "document.querySelector('.details').textContent")).includes('#2E1E7A'))
     })
     await check('nothing went wrong in the page', () => deepEqual(t.errors, []))
   },

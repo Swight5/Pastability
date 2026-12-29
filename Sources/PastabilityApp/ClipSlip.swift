@@ -395,8 +395,8 @@ struct ClipContent: View {
             .buttonStyle(.slip(.secondary, size: .small))
         } else if let color = item.parsedColor {
             HStack(spacing: 6) {
-                ForEach([("Hex", color.hexString), ("RGB", color.rgbString), ("HSL", color.hslString)], id: \.0) { name, value in
-                    Button(name) { controller.copyOnlyString(value, label: "\(value) copied") }.help("Copy \(value)")
+                ForEach(ColorFormat.allCases) { format in
+                    Button(format.title) { controller.copyColor(color, as: format) }.help("Copy \(format.text(for: color))")
                 }
             }
             .buttonStyle(.slip(.secondary, size: .small))

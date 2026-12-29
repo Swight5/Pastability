@@ -126,14 +126,16 @@
       <div class="stacks" id="stacks"></div>
     </section>
 
-    <!-- Every color in the app, on one canvas. play.js draws it and drops the pins. -->
+    <!-- Every color in the app, on one canvas. play.js draws it. -->
     <section class="wall" id="wall" aria-labelledby="wall-title">
       <div class="inner wall-head">
         <h2 id="wall-title">5,400 colors. Each one has a number.</h2>
-        <p class="body">Drop a pin and the number is on your clipboard. In the app you can pin any color on your screen, or mix your own.</p>
+        <p class="body">Click one and it’s copied, the way your code wants it. Pick For AI and your agent gets the exact color in one line, with text that reads on it. The app also copies any color on your screen.</p>
+        <div class="wall-ways" id="wall-ways" role="group" aria-label="A click copies"></div>
+        <p class="wall-words" id="wall-words"></p>
       </div>
       <div class="wall-board" id="wall-board">
-        <canvas id="wall-canvas" tabindex="0" role="application" aria-label="Wall of 5,400 colors. Arrow keys move, Return drops a pin and copies the number." data-cursor="pin it"></canvas>
+        <canvas id="wall-canvas" tabindex="0" role="application" aria-label="Wall of 5,400 colors. Arrow keys move, Return copies." data-cursor="copy it"></canvas>
         <div class="wall-label" id="wall-label" aria-hidden="true"><i></i><b></b><span class="serial"></span><span class="hex"></span></div>
         <p class="sr" id="wall-said" aria-live="polite"></p>
       </div>
@@ -206,6 +208,10 @@
         <div class="looks" id="looks" role="group" aria-label="Looks"></div>
         <label>Corners <input type="range" id="corners" min="0" max="24" value="14"></label>
         <label>Side cards <input type="range" id="sides" min="40" max="95" value="56"></label>
+      </div>
+      <div class="inner wardrobe">
+        <p class="body">The logo has six outfits. The seventh one isn’t an outfit.</p>
+        <div class="outfits" id="outfits" role="group" aria-label="Logos"></div>
       </div>
     </section>
 

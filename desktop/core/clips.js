@@ -57,6 +57,9 @@ export function fromText(text, more = {}) {
   return { ...clip, kind: 'text', title: firstLine(text, 68) || 'Text' }
 }
 
+/** A color copied from the wall, the mixer or the screen, however it is written. */
+export const fromColor = (hex, text, more = {}) => ({ ...more, kind: 'color', title: hex, color: hex, text, hash: 'text:' + fingerprint(text) })
+
 export function fromFiles(files, more = {}) {
   const names = files.map(file => file.split(/[\\/]/).filter(Boolean).pop() ?? file)
   return { ...more, kind: 'file', files, title: names.length === 1 ? names[0] : `${names.length} files`, names, hash: 'file:' + fingerprint(files.join('\n')) }

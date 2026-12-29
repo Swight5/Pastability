@@ -1019,19 +1019,19 @@ final class PastabilityController {
     }
 
     /// Copies one way of writing a color, and keeps it in the history like anything else you copy.
-    func copyColor(_ code: String, of color: ParsedColor, name: String) {
+    func copyColor(_ code: String, of color: ParsedColor, from source: String? = nil) {
         writeStringToPasteboard(code)
-        insertOrBump(ClipItem(kind: .color, title: code, textContent: code, sourceAppName: "Color wall", parsedColor: color))
+        insertOrBump(ClipItem(kind: .color, title: color.hexString, textContent: code, sourceAppName: source ?? "Color wall", parsedColor: color))
         clipboardItemID = newlyCapturedID
         playSubtleFeedbackSound()
-        setCompleted("\(code) copied", symbol: "paintpalette.fill")
+        setCompleted(code.count > 34 ? "\(color.hexString) copied for AI" : "\(code) copied", symbol: "paintpalette.fill")
         wall.noteCopy(code)
     }
 
     /// Return in the Colors gallery: the code of the picked color goes where you were typing.
     func pastePickedColor() {
         guard let picked = pickedColor else { return }
-        copyColor(picked.color.hexString, of: picked.color, name: picked.name)
+        copyColor(picked.color)
         onHideFullGallery?()
         if !islandPinnedOpen { onCollapseIsland?() }
         performAutoPasteIfPossible(toastFallback: "\(picked.color.hexString) copied. Press ⌘V to paste.")

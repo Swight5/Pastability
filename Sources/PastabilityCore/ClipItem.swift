@@ -144,26 +144,17 @@ public struct ParsedColor: Codable, Sendable, Equatable, Hashable {
         return "rgb(\(r), \(g), \(b))"
     }
 
+    /// Worked out in whole numbers, so halves round the same way here, on Windows and Linux and in a browser.
     public var hslString: String {
-        let maxC = max(red, green, blue)
-        let minC = min(red, green, blue)
-        let delta = maxC - minC
-        let l = (maxC + minC) / 2.0
-        var h = 0.0
-        var s = 0.0
-        if delta > 0.0001 {
-            s = delta / (1.0 - abs(2.0 * l - 1.0))
-            if maxC == red {
-                h = 60.0 * (((green - blue) / delta).truncatingRemainder(dividingBy: 6.0))
-            } else if maxC == green {
-                h = 60.0 * (((blue - red) / delta) + 2.0)
-            } else {
-                h = 60.0 * (((red - green) / delta) + 4.0)
-            }
-            if h < 0 { h += 360.0 }
-        }
-        return String(format: "hsl(%.0f, %.0f%%, %.0f%%)", h, s * 100, l * 100)
+        let (r, g, b) = (Self.byte(red), Self.byte(green), Self.byte(blue))
+        let high = max(r, g, b), low = min(r, g, b), sum = high + low, span = high - low
+        guard span > 0 else { return "hsl(0, 0%, \(Int((sum * 100 / 510).rounded()))%)" }
+        let turn = high == r ? 60 * (g - b) / span : high == g ? 60 * (b - r) / span + 120 : 60 * (r - g) / span + 240
+        let strength = 100 * span / (255 - abs(sum - 255))
+        return "hsl(\(Int((turn + 360).rounded()) % 360), \(Int(strength.rounded()))%, \(Int((sum * 100 / 510).rounded()))%)"
     }
+
+    private static func byte(_ value: Double) -> Double { (min(max(value, 0), 1) * 255).rounded() }
 }
 
 public struct WorkspaceItem: Identifiable, Codable, Sendable, Equatable, Hashable {

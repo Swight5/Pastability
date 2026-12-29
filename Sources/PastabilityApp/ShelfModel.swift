@@ -18,6 +18,8 @@ struct ShelfLayout: Equatable {
     var isBeside: Bool
 
     static let ear: CGFloat = 38
+    /// Room for a queue count or a pause sign next to the logo.
+    static let badge: CGFloat = 28
     static let tallHeight: CGFloat = 500
     static var stage: StageGeometry {
         let look = Theme.shared.look
@@ -26,11 +28,45 @@ struct ShelfLayout: Equatable {
     /// Leaning cards need a little more room at the foot.
     static var stageHeight: CGFloat { ShelfCard.size.height + 12 + Theme.shared.look.lean * 2 }
 
+    /// The closed tab at another width. Beside another notch app, there is only room on the far side.
+    func tab(width: CGFloat) -> CGRect {
+        CGRect(x: isBeside ? tab.maxX - width : tab.minX, y: tab.minY, width: width, height: tab.height)
+    }
+
+    /// What a message needs besides its words: the logo, the camera if the notch is ours, and a symbol at the end.
+    private var messageFrame: CGFloat { Self.ear + (isBeside ? 4 : notchWidth + 20) + 32 }
+    func tab(saying words: String) -> CGRect { tab(width: messageFrame + TabWords.width(words)) }
+    /// The longest a message gets. The tab and its shoulders have to stay inside the window.
+    var longestWords: CGFloat { min(176, (isBeside ? tab.maxX : windowSize.width - tab.minX) - messageFrame - 8) }
+
     /// Used by snapshots, and until the real screen has been measured.
     static let preview = ShelfLayout(
         windowSize: CGSize(width: 780, height: 560), tab: CGRect(x: 259.5, y: 0, width: 261, height: 32),
         shelfX: 40, shelfWidth: 700, notchWidth: 185, barHeight: 32, isBeside: false
     )
+}
+
+/// The words in the closed tab. They are measured, because the tab is made as wide as they need.
+enum TabWords {
+    static let size: CGFloat = 11.5
+    private static let font: NSFont = {
+        let bold = NSFont.systemFont(ofSize: size, weight: .bold)
+        return bold.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? bold
+    }()
+
+    static func width(_ words: String) -> CGFloat { ceil((words as NSString).size(withAttributes: [.font: font]).width) }
+
+    /// Words that are too long lose their middle, so the end of a file name stays readable.
+    static func fitted(_ words: String, to limit: CGFloat) -> String {
+        guard width(words) > limit else { return words }
+        let letters = Array(words)
+        // Even the narrowest letters are about 3 points wide, so more than this never fits.
+        for kept in stride(from: min(letters.count - 1, Int(limit / 3)), to: 0, by: -1) {
+            let short = String(letters.prefix((kept + 1) / 2)) + "…" + String(letters.suffix(kept / 2))
+            if width(short) <= limit { return short }
+        }
+        return "…"
+    }
 }
 
 struct IncomingDrag: Equatable {
@@ -47,6 +83,16 @@ enum ShelfPanel: Equatable {
 }
 
 extension PastabilityController {
+    // MARK: The closed tab
+
+    /// The tab has more to show than the logo.
+    var hasTabBadge: Bool { !pasteQueue.isEmpty || isPaused }
+
+    /// The closed tab between messages. Beside another notch app it only fits the logo, so it grows for a badge.
+    var closedTab: CGRect {
+        shelfLayout.isBeside && hasTabBadge ? shelfLayout.tab(width: ShelfLayout.ear + ShelfLayout.badge) : shelfLayout.tab
+    }
+
     // MARK: Order
 
     private var isSearching: Bool { !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty }

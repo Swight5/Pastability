@@ -203,7 +203,6 @@ final class NotchShelfController {
         controller.showingNewWorkspaceComposer = false
         controller.showingQuickNoteComposer = false
         if controller.wall.draftSurface == .island { controller.wall.draft = nil }
-        controller.wall.isHoldingPin = false
         controller.incomingDrag = nil
         controller.shelfTypingRequest = nil
         controller.shelfShowsGalleries = false
@@ -462,7 +461,7 @@ final class NotchShelfController {
     /// The closed tab, in screen coordinates.
     var tabFrame: NSRect {
         guard let panel else { return .zero }
-        let tab = controller.shelfLayout.tab
+        let tab = controller.closedTab
         return NSRect(x: panel.frame.minX + tab.minX, y: panel.frame.maxY - tab.height, width: tab.width, height: tab.height)
     }
 

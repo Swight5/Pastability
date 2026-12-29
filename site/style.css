@@ -362,6 +362,13 @@ h2 { font: 400 clamp(2.1rem, 5.4vw, 4.4rem)/1.08 var(--display); letter-spacing:
 .wall { position: relative; padding-top: clamp(80px, 10vw, 140px); background: var(--ink); color: var(--paper); }
 .wall-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px clamp(28px, 5vw, 80px); align-items: end; }
 .wall-head .body { margin: 0 0 .5em; }
+.wall-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.wall-ways button { padding: 8px 16px 9px; border: 3px solid var(--paper); border-radius: 12px 15px 11px 16px; font-weight: 800; color: var(--paper); transition: transform .2s var(--peel), background-color .15s, color .15s; }
+.wall-ways button:nth-child(even) { border-radius: 15px 11px 16px 12px; }
+.wall-ways button:hover { transform: translateY(-2px) rotate(-1.5deg); }
+.wall-ways button:active { transform: scale(.94); transition-duration: .07s; }
+.wall-ways button[aria-pressed="true"] { background: var(--paper); color: var(--ink); }
+.wall-words { min-height: 4.65em; font-weight: 700; line-height: 1.55; overflow-wrap: anywhere; color: #D8D1C7; }
 .wall-board { position: relative; margin-top: clamp(36px, 4.5vw, 64px); overflow: clip; }
 .wall-board canvas { display: block; width: 100%; height: clamp(420px, 78svh, 860px); touch-action: pan-y; cursor: crosshair; }
 .wall-board canvas:focus-visible { outline: 5px solid var(--paper); outline-offset: -5px; }
@@ -373,9 +380,7 @@ h2 { font: 400 clamp(2.1rem, 5.4vw, 4.4rem)/1.08 var(--display); letter-spacing:
 .wall-label .hex { grid-area: code; justify-self: end; margin-left: 9.5em; font-size: .95rem; font-weight: 700; color: #5C554E; }
 .wall-label.got { background: var(--orange); }
 .wall-label.got .hex { color: var(--ink); }
-.wall-pin { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
-.wall-pin .sticker { position: absolute; left: -23px; top: -41px; animation: stab .34s cubic-bezier(.5, 0, .9, .6) backwards; transform-origin: 50% 88%; }
-@keyframes stab { 0% { transform: translateY(-150px) scale(1.7) rotate(18deg); opacity: 0; } 30% { opacity: 1; } 78% { transform: none; } 88% { transform: scale(1.18, .8); } 100% { transform: none; } }
+.wall-hit { position: absolute; z-index: 1; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 
 /* The quiz, and the shelf it arranges */
 .yours { background: var(--paper); overflow: clip; }
@@ -458,6 +463,15 @@ kbd { display: inline-grid; place-items: center; min-width: 1.9em; height: 1.9em
 .foot a { padding: 4px 0; text-underline-offset: 4px; }
 
 /* Smaller screens ------------------------------------------------------ */
+.wardrobe { margin-top: clamp(52px, 6vw, 84px); }
+.outfits { display: grid; grid-template-columns: repeat(7, 1fr); gap: clamp(10px, 1.6vw, 22px); margin-top: 26px; }
+.outfits button { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 10px; font-weight: 800; line-height: 1.2; }
+.outfits img { width: 100%; max-width: 124px; height: auto; transition: transform .3s var(--peel); }
+.outfits button:hover img { transform: translateY(-5px) rotate(-4deg); }
+.outfits button:active img { transform: scale(.92); transition-duration: .07s; }
+.outfits span { padding: 1px 9px 3px; border-radius: 9px; }
+.outfits [aria-pressed="true"] span { background: var(--ink); color: var(--paper); }
+
 @media (max-width: 1260px) {
   /* No room beside the shelf, so the bar becomes the menu bar it hangs from. */
   .bar { position: relative; z-index: 7; height: 52px; padding: 0 20px; background: #000; color: var(--paper); }
@@ -467,6 +481,8 @@ kbd { display: inline-grid; place-items: center; min-width: 1.9em; height: 1.9em
   .shelf-top { justify-content: center; }
 }
 @media (max-width: 860px) {
+  .outfits { grid-template-columns: repeat(4, minmax(0, 1fr)); font-size: .84rem; } .outfits span { padding: 1px 4px 3px; }
+  .wall-words { min-height: 6.2em; }
   .wall-head, .keys-head, .get-grid { grid-template-columns: minmax(0, 1fr); }
   .answers { grid-template-columns: repeat(3, 1fr); gap: 12px; }
   .yours-strip { justify-content: flex-start; overflow: hidden; }

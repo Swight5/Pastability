@@ -1,35 +1,32 @@
-// The wall: 5,400 colors in one picture you can walk up to, your own pins on top, and a mixer for new ones.
-import { Atlas, clamp, companions, contrast, fromLch, hexOf, hslOf, inkOn, lch, mostChroma, oklchOf, parseHex, pinSerial, rgbOf } from '../core/color.js'
+// The wall: 5,400 colors in one picture you can walk up to. One click copies a color, and a mixer makes new ones.
+import { Atlas, clamp, companions, contrast, formats, fromLch, hexOf, inkOn, lch, mostChroma, parseHex, pinSerial } from '../core/color.js'
 import { age } from '../core/clips.js'
 import { ask, bang, calm, choice, icons, make, openMenu, slider, sticker } from './kit.js'
 
 const air = 0.6 // Space between two rooms, in rows.
 const closest = 14
 const white = parseHex('#FFFFFF'), black = parseHex('#000000')
-const pinPicture = size => { const image = new Image(size, size); image.src = 'data:image/svg+xml,' + encodeURIComponent(window.doodle('mappin', { size }).replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')); return image }
 
 export class Wall {
   constructor(root, { onSize = () => {}, onBusy = () => {} } = {}) {
-    Object.assign(this, { root, onSize, onBusy, says: () => {}, view: 'wall', picked: null, found: null, query: '', isDropping: false, isMixing: false, zoom: 1, x: 0, y: 0, pins: [], copied: [], places: new Map() })
+    Object.assign(this, { root, onSize, onBusy, says: () => {}, view: 'wall', picked: null, exact: null, found: null, query: '', isMixing: false, zoom: 1, x: 0, y: 0, pins: [], copied: [] })
     this.atlas = new Atlas(window.colorAtlasData)
     this.tops = Array.from({ length: this.atlas.rows }, (_, row) => row + this.atlas.rooms.indexOf(this.atlas.roomOf(row)) * air)
     this.tall = this.atlas.rows + (this.atlas.rooms.length - 1) * air
-    this.pin = pinPicture(24)
-    this.pin.onload = () => this.draw()
     this.build()
   }
 
   build() {
     const tool = (name, title, run, hint) => make('button.button.small', { title: hint, onclick: run }, sticker(name, 20, { edge: false }), title)
-    this.tabs = choice([['wall', 'Wall'], ['mine', 'Mine'], ['copied', 'Copied']], 'wall', view => this.show(view), 'Which colors')
-    this.drop = tool('mappin', 'Drop a Pin', () => this.dropping(!this.isDropping), 'Click it, then click a color on the wall')
+    this.tabs = make('span')
+    this.format = make('button.button.small', { title: 'What a click on a color copies', 'aria-haspopup': 'menu', onclick: () => this.chooseFormat() })
     this.out = make('button.icon', { title: 'Further away', html: icons.further, onclick: () => this.zoomTo(this.zoom / 1.8) })
     this.in = make('button.icon', { title: 'Closer', html: icons.closer, onclick: () => this.zoomTo(this.zoom * 1.8) })
-    this.canvas = make('canvas.colors', { tabindex: '0', role: 'application', 'aria-label': 'Wall of 5,400 colors. Arrow keys move, Enter copies, P pins.' })
+    this.canvas = make('canvas.colors', { tabindex: '0', role: 'application', 'aria-label': 'Wall of 5,400 colors. Arrow keys move, Enter copies.' })
     this.board = make('div.board', {}, this.canvas)
     this.list = make('div.mine-list', { hidden: true })
     this.details = make('div.details', { 'aria-live': 'polite' })
-    this.main = make('div.wall', {}, make('div.wall-bar', {}, this.tabs, make('span.grow'), this.drop, tool('dropper', 'From Screen', () => ask('pickColor'), 'Point at any color on your screen'), tool('brush', 'Mix', () => this.mix(), 'Make a color of your own'), this.out, this.in), this.board, this.list, this.details)
+    this.main = make('div.wall', {}, make('div.wall-bar', {}, this.tabs, make('span.grow'), this.format, tool('dropper', 'From Screen', () => ask('pickColor'), 'Copy any color on your screen'), tool('brush', 'Mix', () => this.mix(), 'Mix a color and copy it'), this.out, this.in), this.board, this.list, this.details)
     this.mixer = make('div.mixer', { hidden: true })
     this.root.replaceChildren(this.main, this.mixer)
     new ResizeObserver(() => { this.settle(); this.draw(); this.onSize() }).observe(this.canvas)
@@ -40,35 +37,53 @@ export class Wall {
   learn(state) {
     this.state = state
     this.pins = state.colors.pins
-    for (const { hex } of this.pins) if (!this.places.has(hex)) this.places.set(hex, this.atlas.nearest(parseHex(hex)))
-    const mine = this.tabs.children[1]
-    mine.textContent = this.pins.length ? `Mine ${this.pins.length}` : 'Mine'
-    if (this.view !== 'wall') this.fill()
+    this.format.replaceChildren(`Copies ${formats[state.settings.colorFormat].title}`, make('span.down', { html: icons.down }))
+    if (this.view === 'saved' && !this.pins.length) return this.show('wall')
+    this.drawTabs()
+    if (this.view === 'copied') this.loadCopied()
+    else if (this.view === 'saved') this.fill()
     this.describe()
     this.draw()
   }
 
-  /** `pin` opens one of your colors, so you can name it right after picking it from the screen. */
-  async open({ pin } = {}) {
+  /** Colors saved with an older version keep their own tab. */
+  drawTabs() {
+    const tabs = choice([['wall', 'Wall'], ['copied', 'Copied'], ...this.pins.length ? [['saved', `Saved ${this.pins.length}`]] : []], this.view, view => this.show(view), 'Which colors')
+    this.tabs.replaceWith(tabs)
+    this.tabs = tabs
+  }
+  chooseFormat() {
+    openMenu(Object.entries(formats).map(([key, { title }]) => [title, () => ask('set', { colorFormat: key }), { isOn: key === this.state.settings.colorFormat }]), this.format, { onClose: () => this.onBusy() })
+    this.onBusy()
+  }
+
+  open({ color } = {}) {
     this.query = ''; this.found = null
     this.closeMixer()
     this.show('wall')
-    const mine = this.pins.find(each => each.id === pin)
-    if (mine) this.edit(mine)
+    if (color) this.reveal(color)
+  }
+  /** Shows any color, also one that lies between two on the wall. */
+  reveal(hex) {
+    if (this.view !== 'wall') this.show('wall')
+    this.pick(this.atlas.nearest(parseHex(hex)))
+    this.exact = hex
+    this.describe()
   }
   show(view) {
     this.view = view
-    this.tabs.set(view)
-    this.dropping(false)
+    this.drawTabs()
     this.board.hidden = view !== 'wall'
     this.list.hidden = view === 'wall'
     this.details.hidden = view !== 'wall'
-    for (const el of [this.drop, this.out, this.in]) el.hidden = view !== 'wall'
-    if (view === 'copied') ask('page', { gallery: 'color' }).then(({ clips }) => { this.copied = clips; this.fill() })
+    for (const el of [this.out, this.in]) el.hidden = view !== 'wall'
+    if (view === 'copied') this.loadCopied()
     if (view !== 'wall') this.fill()
     this.describe()
     this.draw()
   }
+
+  loadCopied() { ask('page', { gallery: 'color' }).then(({ clips }) => { this.copied = clips; if (this.view === 'copied') this.fill() }) }
 
   // Finding ------------------------------------------------------------------
 
@@ -76,12 +91,15 @@ export class Wall {
     this.query = query.trim()
     this.found = this.atlas.matches(query)
     if (this.view !== 'wall') this.fill()
-    if (this.found?.size === 1) this.pick([...this.found][0])
+    const only = this.found?.size === 1 && [...this.found][0], code = parseHex(this.query)
+    // "427" is a serial number, although it could be a code as well.
+    if (only) code && this.atlas.nearest(code) === only ? this.reveal(hexOf(code)) : this.pick(only)
     else { this.picked = null; if (this.found) this.zoomTo(1); this.describe(); this.draw() }
   }
 
   pick(number, { reveals = true } = {}) {
     this.picked = number
+    this.exact = null
     if (reveals && number) this.bring(number)
     this.describe()
     this.draw()
@@ -91,62 +109,47 @@ export class Wall {
   describe() {
     const { picked, details } = this
     if (!picked) {
-      const [title, more] = this.found ? [this.found.size ? `${this.found.size.toLocaleString('en')} colors match “${this.query}”` : `Nothing matches “${this.query}”`, this.found.size ? 'Click one to pick it.' : 'Try a hue like teal, a serial like PB-0427, or a code like #E87E24.']
-        : this.isDropping ? ['Now click a color', 'It gets a pin and a number of your own. Esc cancels.'] : ['5,400 colors, each with its own number', 'Click one to pick it. Double-click to copy it. Pinch or scroll to come closer.']
-      return details.replaceChildren(sticker(this.isDropping ? 'mappin' : 'palette', 34), make('div', {}, make('b', {}, title), make('p', {}, more)))
+      const [title, more] = this.found ? [this.found.size ? `${this.found.size.toLocaleString('en')} colors match “${this.query}”` : `Nothing matches “${this.query}”`, this.found.size ? 'Click one and it’s copied.' : 'Try a hue like teal, a serial like PB-0427, or a code like #E87E24.']
+        : ['5,400 colors, each with its own number', 'Click one and it’s copied. Pinch or scroll to come closer.']
+      return details.replaceChildren(sticker('palette', 34), make('div', {}, make('b', {}, title), make('p', {}, more)))
     }
-    const hex = this.atlas.hex(picked), color = parseHex(hex), mine = this.pins.find(pin => pin.hex === hex)
-    const chip = text => make('button.value', { title: 'Copy', onclick: () => this.copy(text) }, text)
+    const hex = this.exact ?? this.atlas.hex(picked), color = parseHex(hex), isBetween = hex !== this.atlas.hex(picked)
+    const chip = key => make('button.value', { title: `Copy the ${formats[key].title} code`, onclick: () => this.copyColor(hex, key) }, formats[key].write(color))
     details.replaceChildren(make('span.swatch', { style: { '--color': hex } }),
-      make('div', {}, make('p.name', {}, make('b', {}, this.atlas.name(picked)), make('button.serial', { title: 'Copy the serial number', onclick: () => this.copy(Atlas.serial(picked)) }, Atlas.serial(picked))), make('p.values', {}, chip(hex), chip(rgbOf(color)), chip(hslOf(color)), chip(oklchOf(color)))),
-      make('span.grow'), mine ? make('button.button', { onclick: () => this.edit(mine) }, pinSerial(mine)) : make('button.button.main', { onclick: () => this.pinIt(picked) }, 'Pin It'))
+      make('div', {}, make('p.name', {}, make('b', {}, this.atlas.name(picked)), make('button.serial', { title: 'Copy the serial number', onclick: () => this.copy(Atlas.serial(picked)) }, Atlas.serial(picked)), isBetween && make('small', {}, 'is the closest on the wall')), make('p.values', {}, ...['hex', 'rgb', 'hsl', 'oklch'].map(chip))),
+      make('span.grow'), make('button.button.main', { title: 'One line that tells an AI agent the exact color (Ctrl+Shift+C)', onclick: () => this.copyColor(hex, 'agent') }, 'Copy for AI'))
   }
 
-  async copy(text, at) {
+  async copy(text) {
     await ask('copyText', text)
-    if (this.state?.settings.look.bursts) bang(at ? this.board : this.details, 'SNAG!', at ?? { x: 50, y: 40 })
-    this.says(`Copied ${text}`)
+    this.cheer(`Copied ${text}`)
+  }
+  /** Copies a color, the way you chose unless a format is given. */
+  async copyColor(hex, format, at) {
+    const words = await ask('copyColor', hex, format)
+    this.cheer(words.length > 34 ? `Copied ${hex} for AI` : `Copied ${words}`, at)
+  }
+  cheer(words, at) {
+    if (this.state?.settings.look.bursts) bang(at ? this.board : this.view === 'wall' ? this.details : this.list, 'SNAG!', at ?? { x: this.view === 'wall' ? 74 : 50, y: 40 })
+    this.says(words)
   }
 
-  // Pins -----------------------------------------------------------------------
+  // Cards ----------------------------------------------------------------------
 
-  dropping(isOn) {
-    this.isDropping = isOn
-    this.board.classList.toggle('dropping', isOn)
-    this.drop.classList.toggle('held', isOn)
-    if (isOn) this.picked = null
-    this.describe()
-    this.draw()
-  }
-  async pinIt(number) {
-    const hex = this.atlas.hex(number), had = this.pins.find(pin => pin.hex === hex)
-    this.dropping(false)
-    this.pick(number)
-    if (had) return this.says(`Already yours, as ${pinSerial(had)}.`)
-    const pin = await ask('addColor', { hex, name: this.atlas.suggestedName(parseHex(hex)), origin: 'wall' })
-    const box = this.cell(number), falling = make('div.falling', { style: { left: box.x + box.w / 2 + 'px', top: box.y + box.h / 2 + 'px' } }, sticker('mappin', 40))
-    this.board.append(falling)
-    falling.onanimationend = () => falling.remove()
-    if (calm.matches) falling.remove()
-    this.says(`Pinned as ${pin.serial}.`, ['Name It', () => this.edit(this.pins.find(each => each.id === pin.id))])
-  }
-
-  /** Your own colors, or the ones you copied, as cards. */
+  /** The colors you copied, or the ones you saved with an older version. One click copies either. */
   fill() {
     const words = this.query.toLowerCase(), has = (...texts) => !words || texts.some(text => text?.toLowerCase().includes(words))
-    const isMine = this.view === 'mine'
-    const cards = isMine ? this.pins.filter(pin => has(pin.name, pin.note, pin.hex, pinSerial(pin))).map(pin => this.swatchCard(pin.hex, pin.name || pin.hex, pinSerial(pin), pin.note || this.from(pin), () => this.edit(pin), event => this.pinMenu(pin, event)))
-      : this.copied.filter(clip => has(clip.color, clip.title)).map(clip => this.swatchCard(clip.color, clip.title, Atlas.serial(this.atlas.nearest(parseHex(clip.color))), `Copied ${age(clip.at) === 'Now' ? 'just now' : age(clip.at)}`, () => { this.show('wall'); this.pick(this.atlas.nearest(parseHex(clip.color))) }))
-    this.list.replaceChildren(...cards.length ? cards : [make('div.none', {}, sticker(isMine ? 'mappin' : 'dropper', 42), make('b', {}, isMine ? 'No colors of your own yet' : 'No copied colors yet'), make('p', {}, isMine ? 'Drop a pin on the wall, point at your screen, or mix one.' : 'Copy a code like #E87E24 and it shows up here.'))])
+    const isMine = this.view === 'saved'
+    const cards = isMine ? this.pins.filter(pin => has(pin.name, pin.note, pin.hex, pinSerial(pin))).map(pin => this.swatchCard(pin.hex, pin.name || pin.hex, pinSerial(pin), pin.note || this.from(pin), [['Change…', () => this.edit(pin), { sticker: 'brush' }], null, ['Delete', () => this.remove(pin), { sticker: 'trash', warn: true }]]))
+      : this.copied.filter(clip => has(clip.color, clip.title)).map(clip => this.swatchCard(clip.color, clip.title, Atlas.serial(this.atlas.nearest(parseHex(clip.color))), `Copied ${age(clip.at) === 'Now' ? 'just now' : age(clip.at)}`, [['Show on the Wall', () => this.reveal(clip.color), { sticker: 'palette' }]]))
+    this.list.replaceChildren(...cards.length ? cards : [make('div.none', {}, sticker('dropper', 42), make('b', {}, isMine ? 'No saved color matches' : 'No copied colors yet'), make('p', {}, isMine ? 'Search for a name, a note, a code or a number.' : 'Click a color on the wall and it shows up here.'))])
   }
   from(pin) { return { screen: pin.app ? `From ${pin.app}` : 'From your screen', wall: 'From the wall' }[pin.origin] ?? 'Mixed by you' }
-  swatchCard(hex, title, serial, more, run, menu) {
-    const el = make('button.swatch-card', { onclick: run, title: hex, style: { '--color': hex, '--on-color': inkOn(parseHex(hex)) } }, make('span.big', {}, hex), make('b', {}, title), make('small', {}, make('span', {}, serial), make('i', {}, more)))
-    if (menu) el.oncontextmenu = event => { event.preventDefault(); menu(event) }
+  swatchCard(hex, title, serial, more, items) {
+    const menu = event => openMenu([...Object.entries(formats).map(([key, { title }]) => [`Copy ${title}`, () => this.copyColor(hex, key)]), ['Copy Serial', () => this.copy(serial)], null, ...items], { x: event.clientX, y: event.clientY }, { onClose: () => this.onBusy() })
+    const el = make('button.swatch-card', { onclick: () => this.copyColor(hex), title: 'Click to copy. Right-click for more.', style: { '--color': hex, '--on-color': inkOn(parseHex(hex)) } }, make('span.big', {}, hex), make('b', {}, title), make('small', {}, make('span', {}, serial), make('i', {}, more)))
+    el.oncontextmenu = event => { event.preventDefault(); menu(event); this.onBusy() }
     return el
-  }
-  pinMenu(pin, event) {
-    openMenu([['Copy Hex', () => this.copy(pin.hex), { sticker: 'dropper' }], ['Copy Serial', () => this.copy(pinSerial(pin)), { sticker: 'note' }], ['Edit…', () => this.edit(pin), { sticker: 'brush' }], null, ['Delete', () => this.remove(pin), { sticker: 'trash', warn: true }]], { x: event.clientX, y: event.clientY })
   }
   async remove(pin) {
     await ask('removeColor', pin.id)
@@ -162,11 +165,11 @@ export class Wall {
     const { l, c, h } = lch(start)
     let value = { l, s: clamp(c / Math.max(mostChroma(l, h), 0.001), 0, 1), h }, color = start
     let named = Boolean(pin?.name)
-    const serial = pin ? pinSerial(pin) : pinSerial({ number: this.state.colors.next })
     const name = make('input.field', { value: pin?.name ?? this.atlas.suggestedName(start), 'aria-label': 'Name', maxlength: 60, oninput: () => { named = true } }), code = make('input.field.code', { 'aria-label': 'Color code', spellcheck: 'false', maxlength: 40 })
     const note = make('textarea.field', { placeholder: 'Note: where it’s from, what it’s for', 'aria-label': 'Note', maxlength: 500 })
     note.value = pin?.note ?? ''
-    const card = make('div.pin-card', {}, make('span.sheet'), make('span.paint'), make('div', {}, make('b', {}, serial), make('small', {}, pin ? `${this.from(pin)}, ${new Date(pin.at).toLocaleDateString('en', { dateStyle: 'medium' })}` : 'Mixed by you, today')), sticker('mappin', 40))
+    const title = make('b', {}, pin && pinSerial(pin)), about = make('small', {}, pin && `${this.from(pin)}, ${new Date(pin.at).toLocaleDateString('en', { dateStyle: 'medium' })}`)
+    const card = make('div.pin-card', {}, make('span.sheet'), make('span.paint'), make('div', {}, title, about))
     const onWhite = make('span.aa.light'), onBlack = make('span.aa'), pals = make('div.pals'), near = make('button.near')
     const set = () => { color = fromLch({ l: value.l, c: value.s * mostChroma(value.l, value.h), h: value.h }); show() }
     const percent = v => Math.round(v * 100) + '%'
@@ -180,6 +183,7 @@ export class Wall {
       this.mixer.style.setProperty('--on-color', inkOn(color))
       if (!keepsCode) code.value = hex
       if (!named) name.value = this.atlas.suggestedName(color)
+      if (!pin) { title.textContent = hex; about.textContent = this.atlas.suggestedName(color) }
       hue.style.setProperty('--track', `linear-gradient(90deg, ${stops(t => fromLch({ l: 0.72, c: 0.4, h: t * 360 }))})`)
       strength.style.setProperty('--track', `linear-gradient(90deg, ${stops(t => fromLch({ l: value.l, c: t * mostChroma(value.l, value.h), h: value.h }))})`)
       light.style.setProperty('--track', `linear-gradient(90deg, ${stops(t => fromLch({ l: t, c: value.s * mostChroma(t, value.h), h: value.h }))})`)
@@ -198,25 +202,25 @@ export class Wall {
       return true
     }
     code.oninput = () => { const works = take(code.value); code.classList.toggle('wrong', !works); if (works) show({ keepsCode: true }) }
+    /** A new color is copied, and the wall shows where it would be. */
+    const copy = format => { const hex = hexOf(color); this.closeMixer(); this.reveal(hex); return this.copyColor(hex, format) }
     const save = async () => {
-      const fields = { hex: hexOf(color), name: name.value.trim() || this.atlas.suggestedName(color), note: note.value.trim() }
-      if (pin) await ask('editColor', pin.id, fields)
-      const saved = pin ? { serial } : await ask('addColor', { ...fields, origin: 'mixed' })
+      await ask('editColor', pin.id, { hex: hexOf(color), name: name.value.trim() || this.atlas.suggestedName(color), note: note.value.trim() })
       this.closeMixer()
-      this.show('mine')
-      this.says(`Saved as ${saved.serial}.`, ['Copy Hex', () => this.copy(fields.hex)])
+      this.show('saved')
+      this.says(`${pinSerial(pin)} is changed.`)
     }
     const row = (title, control) => make('label.line', {}, make('span', {}, title), control)
     this.mixer.replaceChildren(
       make('div.mix-left', {}, card, make('div.aas', {}, onWhite, onBlack, make('small', {}, 'As text on white and black')), make('small.head', {}, 'Goes well with'), pals),
-      make('form.mix-right', { onsubmit: event => { event.preventDefault(); save() } }, make('div.names', {}, name, code), row('Hue', hue), row('Strength', strength), row('Light', light), note,
-        make('div.ends', {}, near, make('span.grow'), pin && make('button.icon', { title: 'Delete this color', 'aria-label': 'Delete this color', onclick: () => this.remove(pin) }, sticker('trash', 22, { edge: false })), make('button.button', { onclick: () => this.closeMixer() }, 'Cancel'), make('button.button.main', { type: 'submit' }, 'Save Color'))))
+      make('form.mix-right', { onsubmit: event => { event.preventDefault(); if (parseHex(code.value)) pin ? save() : copy() } }, make('div.names', {}, pin && name, code), row('Hue', hue), row('Strength', strength), row('Light', light), pin && note,
+        make('div.ends', {}, near, make('span.grow'), pin && make('button.icon', { title: 'Delete this color', 'aria-label': 'Delete this color', onclick: () => this.remove(pin) }, sticker('trash', 22, { edge: false })), make('button.button', { onclick: () => this.closeMixer() }, 'Cancel'), !pin && make('button.button', { type: 'button', onclick: () => copy('agent') }, 'Copy for AI'), make('button.button.main', { type: 'submit' }, pin ? 'Save Changes' : 'Copy Color'))))
     this.isMixing = true
     this.main.hidden = true
     this.mixer.hidden = false
     show()
     if (hex) { code.value = hex; if (!named && pin) name.value = this.atlas.suggestedName(start) }
-    if (document.hasFocus()) { name.focus({ focusVisible: false }); name.select() }
+    if (document.hasFocus()) { const first = pin ? name : code; first.focus({ focusVisible: false }); first.select() }
     this.onBusy(true)
   }
   closeMixer() {
@@ -232,7 +236,6 @@ export class Wall {
   /** Goes one step back. False when there is nothing left to close. */
   back() {
     if (this.isMixing) this.closeMixer()
-    else if (this.isDropping) this.dropping(false)
     else if (this.picked) this.pick(null)
     else if (this.zoom > 1) this.zoomTo(1)
     else return false
@@ -333,10 +336,6 @@ export class Wall {
       for (const [grow, color] of [[5, '#141312'], [3, '#F6F3EC'], [0, atlas.hex(picked)]]) { pen.fillStyle = color; pen.beginPath(); pen.roundRect(x - grow, y - grow, wide + grow * 2, tall + grow * 2, 5 + grow); pen.fill() }
       if (w > 48 && h > 17) { pen.fillStyle = inkOn(parseHex(atlas.hex(picked))); pen.font = '800 12px Rounded'; pen.fillText(Atlas.serial(picked), x + 8, y + tall / 2 + 4) }
     }
-    if (this.pin.complete) for (const { hex } of this.pins) {
-      const box = this.cell(this.places.get(hex)), x = box.x + box.w / 2, y = box.y + box.h / 2
-      if (x > left - 6 && x < width + 6 && y > -4 && y < height + 22) pen.drawImage(this.pin, x - 9, y - 17, 18, 18)
-    }
     pen.restore()
     pen.font = '700 11.5px Rounded'
     pen.fillStyle = '#CFC8BF'
@@ -365,21 +364,18 @@ export class Wall {
       grip.moved = true
       // Close up, a drag moves the wall. From far away, it slides over the colors.
       if (this.zoom > 1.01) { this.x = grip.left - (event.clientX - grip.x); this.y = grip.top - (event.clientY - grip.y); this.settle(); this.draw() }
-      else if (!this.isDropping) { const number = this.at(...where(event)); if (number) this.pick(number) }
+      else { const number = this.at(...where(event)); if (number) this.pick(number) }
     })
     canvas.addEventListener('pointerup', event => {
       const wasDrag = grip?.moved
       grip = null
       if (wasDrag) return
-      const number = this.at(...where(event))
+      const [x, y] = where(event), number = this.at(x, y)
       if (!number) return
-      this.isDropping ? this.pinIt(number) : this.pick(number, { reveals: false })
+      this.pick(number, { reveals: false })
+      this.copyColor(this.atlas.hex(number), undefined, { x: x / canvas.offsetWidth * 100, y: y / canvas.offsetHeight * 100 })
     })
     canvas.addEventListener('pointercancel', () => { grip = null })
-    canvas.addEventListener('dblclick', event => {
-      const [x, y] = where(event), number = this.at(x, y)
-      if (number && !this.isDropping) this.copy(this.atlas.hex(number), { x: x / canvas.offsetWidth * 100, y: y / canvas.offsetHeight * 100 })
-    })
     canvas.addEventListener('wheel', event => {
       event.preventDefault()
       const [x, y] = where(event)
@@ -390,17 +386,17 @@ export class Wall {
 
   /** Keys for the wall. True when one was used. */
   key(event, isTyping) {
-    const { key, ctrlKey } = event
+    const { key, ctrlKey } = event, copy = format => this.copyColor(this.exact ?? this.atlas.hex(this.picked), format)
     if (this.isMixing) return false
     if (ctrlKey && ['+', '=', '-', '0'].includes(key)) { this.zoomTo(key === '-' ? this.zoom / 1.8 : key === '0' ? 1 : this.zoom * 1.8); return true }
     if (ctrlKey && key.toLowerCase() === 'z' && !isTyping) { ask('restore'); return true }
-    if (this.view !== 'wall' || event.target.closest?.('button')) return false
-    if (key === 'Enter') { if (this.picked) this.copy(this.atlas.hex(this.picked)); return Boolean(this.picked) }
+    if (this.view !== 'wall') return false
+    if (ctrlKey && key.toLowerCase() === 'c' && this.picked && !isTyping) { copy(event.shiftKey ? 'agent' : undefined); return true }
+    if (event.target.closest?.('button')) return false
+    if (key === 'Enter') { if (this.picked) copy(); return Boolean(this.picked) }
     if (isTyping && !['ArrowUp', 'ArrowDown'].includes(key)) return false
     const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -this.atlas.columns, ArrowDown: this.atlas.columns }[key]
     if (by) { this.pick(this.picked ? clamp(this.picked + by, 1, this.atlas.count) : Math.floor(this.atlas.columns * 6.5)); return true }
-    if (ctrlKey && key.toLowerCase() === 'c' && this.picked) { this.copy(this.atlas.hex(this.picked)); return true }
-    if (key.toLowerCase() === 'p' && this.picked && !ctrlKey) { this.pinIt(this.picked); return true }
     return false
   }
 }

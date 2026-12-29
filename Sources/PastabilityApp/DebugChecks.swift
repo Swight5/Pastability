@@ -25,6 +25,139 @@ extension DebugSnapshots {
         FileManager.default.temporaryDirectory.appendingPathComponent("pastability-\(name)-\(UUID().uuidString)")
     }
 
+    // MARK: The closed tab
+
+    /// Where things are in a picture of the closed tab, in points.
+    private struct TabDrawing {
+        var left = 0.0, right = 0.0, logo = 0.0...0.0, end = 0.0
+        /// Whatever comes after the logo.
+        var next: Double?
+        var logoWidth: Double { logo.upperBound - logo.lowerBound }
+    }
+
+    /// Draws the closed tab in every state it can have and measures the pictures, so nothing can be cut off unnoticed.
+    static func checkTab() {
+        NSApp.setActivationPolicy(.accessory)
+        if let icon = NSImage(contentsOfFile: "logo-kit/AppIcon.icns") { NSApp.applicationIconImage = icon }
+        let states: [(name: String, set: (PastabilityController) -> Void)] = [
+            ("at rest", { _ in }),
+            ("with a clip queued", { $0.pasteQueue = [$0.items[0].id] }),
+            ("with twelve clips queued", { $0.pasteQueue = $0.items.prefix(12).map(\.id) }),
+            ("while paused", { $0.isPaused = true }),
+            ("with a short message", { $0.setCompleted("Link saved", symbol: "link") }),
+            ("with a long file name", { $0.setCompleted("Added Quarterly report, final version 3.pdf", symbol: "photo.badge.plus") }),
+            ("with wide letters", { $0.setCompleted("Added WWW MMM WWW MMM.png", symbol: "photo.badge.plus") }),
+            ("while busy", { $0.setProcessing("Reading text in image…", symbol: "text.viewfinder") })
+        ]
+        let folder = vault("tab")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // The narrowest shelf also has the narrowest window, so the tab has the least room to grow.
+        let tabs = [false, true].flatMap { isNarrow in
+            [false, true].flatMap { isBeside in states.map { (isNarrow: isNarrow, isBeside: isBeside, state: $0) } }
+        }
+        let controllers = tabs.indices.map { index in
+            let controller = demoController(folder.appendingPathComponent("\(index)"))
+            if tabs[index].isNarrow {
+                var narrow = ShelfLook()
+                narrow.shelfWidth = ShelfLook.limits[\.shelfWidth]!.lowerBound
+                Theme.shared.wear(narrow)
+            }
+            controller.shelfLayout = NotchShelfController.layout(
+                screenWidth: 1512, screenHeight: 982, notch: 663.5...848.5, barHeight: 32, isBeside: tabs[index].isBeside
+            )
+            return controller
+        }
+        for (tab, controller) in zip(tabs, controllers) { tab.state.set(controller) }
+
+        let drawings = draw(controllers)
+        let whole = drawings[0].logoWidth
+        for (tab, drawing) in zip(tabs, drawings.dropFirst()) {
+            let place = "\(tab.isBeside ? "Beside the notch" : "In the notch") \(tab.state.name)\(tab.isNarrow ? " and a narrow shelf" : "")"
+            check("\(place), the logo is whole", drawing.logo.lowerBound - drawing.left >= 5 && abs(drawing.logoWidth - whole) <= 1)
+            check("\(place), nothing is cut off at the end", drawing.right - drawing.end >= 5)
+            if !tab.isBeside, let next = drawing.next {
+                check("\(place), nothing hides behind the camera", next - drawing.left >= ShelfLayout.ear + 185)
+            }
+        }
+        let resting = drawings[1 + states.count]
+        check("Beside the notch at rest, the logo is in the middle", abs((resting.logo.lowerBound - resting.left) - (resting.right - resting.logo.upperBound)) <= 1)
+        checkTabWindow(demoController(folder.appendingPathComponent("window")))
+    }
+
+    /// The tab on the real screen has to answer to the pointer everywhere it is drawn.
+    private static func checkTabWindow(_ controller: PastabilityController) {
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return print("SKIP: The screen is off, so nothing animates") }
+        final class Pointer { var at = NSPoint(x: 200, y: 200) }
+        let pointer = Pointer()
+        controller.settings.shelfPlacement = .beside
+        controller.settings.islandAutoExpandOnHover = true
+        controller.pasteQueue = [controller.items[0].id]
+        let shelf = NotchShelfController(controller: controller, input: ShelfInput(location: { pointer.at }, pressedButtons: { 0 }, dragPasteboard: .withUniqueName()))
+        shelf.start()
+        defer { shelf.stop() }
+        pump(0.6)
+        guard let panel = shelf.panel, let content = panel.contentView, let picture = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+            return check("The tab has a window", false)
+        }
+        content.cacheDisplay(in: content.bounds, to: picture)
+        let scale = CGFloat(picture.pixelsWide) / content.bounds.width
+        let drawn = (0..<picture.pixelsWide).filter { (picture.colorAt(x: $0, y: Int(14 * scale))?.alphaComponent ?? 0) > 0.5 }
+        guard let first = drawn.first, let last = drawn.last else { return check("The tab is drawn", false) }
+        let left = panel.frame.minX + CGFloat(first) / scale, right = panel.frame.minX + CGFloat(last + 1) / scale
+        check("With a clip queued, the tab reacts where it is drawn", abs(shelf.tabFrame.minX - left) <= 1 && abs(shelf.tabFrame.maxX - right) <= 1)
+        pointer.at = NSPoint(x: left + 10, y: shelf.tabFrame.midY)
+        soon("With a clip queued, resting on the logo opens the shelf") { controller.islandIsExpanded }
+    }
+
+    /// One picture with a strip for each tab, after a strip with only the logo to compare them with.
+    private static func draw(_ controllers: [PastabilityController]) -> [TabDrawing] {
+        let height = 40.0, size = CGSize(width: controllers[0].shelfLayout.windowSize.width, height: height * Double(controllers.count + 1))
+        let view = VStack(spacing: 0) {
+            AppMark(size: 23).frame(width: 60, height: 32).background(.black).frame(maxWidth: .infinity, maxHeight: height, alignment: .top)
+            ForEach(controllers.indices, id: \.self) { index in
+                ShelfView(controller: controllers[index], onRequestExpand: { _ in }, onRequestCollapse: {})
+                    .frame(width: controllers[index].shelfLayout.windowSize.width, height: height, alignment: .top)
+                    .clipped()
+            }
+        }
+        .background(Color(.sRGB, red: 0, green: 1, blue: 0))
+        guard let picture = bitmap(of: view, size)?.cgImage else { return [] }
+        let width = picture.width, scale = Double(width) / size.width
+        let canvas = CGContext(
+            data: nil, width: width, height: picture.height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        canvas.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: picture.height))
+        let pixels = canvas.data!.assumingMemoryBound(to: UInt8.self)
+        func color(_ x: Int, _ y: Int) -> (red: Int, green: Int, blue: Int) {
+            let at = (y * width + x) * 4
+            return (Int(pixels[at]), Int(pixels[at + 1]), Int(pixels[at + 2]))
+        }
+        func isGreen(_ x: Int, _ y: Int, by amount: Int) -> Bool {
+            let (red, green, blue) = color(x, y)
+            return green > red + amount && green > blue + amount
+        }
+        return (0...controllers.count).map { strip in
+            // Below the shoulders and above the round corners, the sides of the tab are straight.
+            func row(_ y: Double) -> Int { Int((Double(strip) * height + y) * scale) }
+            let across = (0..<width).filter { !isGreen($0, row(14), by: 160) }
+            guard let left = across.first, let right = across.last else { return TabDrawing() }
+            let lit = (left...right).filter { x in
+                (row(7)...row(26)).contains { y in
+                    let (red, green, blue) = color(x, y)
+                    return max(red, green, blue) > 64 && !isGreen(x, y, by: 40)
+                }
+            }
+            guard let start = lit.first, let end = lit.last else { return TabDrawing(left: Double(left) / scale, right: Double(right) / scale) }
+            // The logo is one solid piece. Three empty points mean something else begins.
+            let gap = zip(lit, lit.dropFirst()).first { Double($1 - $0) > 3 * scale }
+            return TabDrawing(
+                left: Double(left) / scale, right: Double(right) / scale,
+                logo: Double(start) / scale...Double(gap?.0 ?? end) / scale, end: Double(end) / scale, next: gap.map { Double($0.1) / scale }
+            )
+        }
+    }
+
     // MARK: The wall
 
     /// Points, clicks, drags and scrolls on the real wall inside the real shelf.
@@ -90,25 +223,55 @@ extension DebugSnapshots {
 
         send(.mouseMoved, middle(1234))
         check("Pointing names the color underneath", wall.pointed == 1234)
+        let count = controller.colors.pins.count
+        func copied() -> String? { controller.pasteboard.string(forType: .string) }
+        /// The clip that is on the clipboard now.
+        func kept() -> ClipItem? { controller.items.first { $0.id == controller.clipboardItemID } }
         click(1234)
-        soon("Clicking picks it") { wall.selected == 1234 && controller.pickedColor?.serial == "PB-1234" }
-        click(2050, twice: true)
-        soon("Double-clicking copies its code") { controller.pasteboard.string(forType: .string) == ColorAtlas.color(2050)?.hexString }
+        soon("One click copies its code") { wall.selected == 1234 && copied() == ColorAtlas.color(1234)?.hexString }
+        check("It is in the history as a color", kept()?.kind == .color && kept()?.textContent == ColorAtlas.color(1234)?.hexString)
+        controller.settings.colorFormat = .rgb
+        click(2050)
+        soon("A click copies it the way you chose") { copied() == ColorAtlas.color(2050)?.color.rgbString }
+        press("C", code: 8, flags: [.command, .shift])
+        soon("⇧⌘C copies it for an AI agent") { copied() == ColorAtlas.color(2050).map { ColorFormat.agent.text(for: $0.color) } }
+        check("And the history still shows a color", kept()?.kind == .color && kept()?.title == ColorAtlas.color(2050)?.hexString)
+        controller.settings.colorFormat = .hex
         controller.copySerial("PB-2050")
-        soon("Its number can be copied too") { controller.pasteboard.string(forType: .string) == "PB-2050" }
+        soon("Its number can be copied too") { copied() == "PB-2050" }
 
-        let count = controller.colors.pins.count, number = controller.colors.nextNumber
-        wall.isHoldingPin = true
-        pump(0.1)
-        click(700)
-        soon("Dropping a pin opens the color to name it") { wall.draft?.number == number && controller.shelfPanel == .color && !wall.isHoldingPin }
+        let seen = ParsedColor(hex: "#12AB9F")!
+        controller.takeFromScreen(seen, source: "Safari", on: .island)
+        soon("A color from the screen is copied exactly") { copied() == "#12AB9F" && controller.pickedColor?.color.hexString == "#12AB9F" }
+        check("The wall shows its closest neighbor", wall.selected == ColorAtlas.nearest(to: seen).number)
+        wall.selected = nil
+        wall.find("#12AB9F")
+        soon("Searching for a code shows that exact color") { controller.pickedColor?.color.hexString == "#12AB9F" }
+        wall.find("427")
+        soon("A bare number is a serial, not a code") { controller.pickedColor?.color.hexString == ColorAtlas.color(427)?.hexString }
+        wall.showAll()
+        pump(0.6)
+        click(300)
+        soon("Clicking the wall lets go of it") { controller.pickedColor?.serial == "PB-0300" && copied() == ColorAtlas.color(300)?.hexString }
+
+        controller.mixColor(on: .island)
+        soon("The mixer opens") { controller.shelfPanel == .color }
+        wall.draft?.type("#FF8800")
+        controller.copyDraft()
+        soon("A mixed color is copied") { copied() == "#FF8800" && wall.draft == nil && wall.side == .wall }
+        check("Nothing was pinned along the way", controller.colors.pins.count == count)
+
+        // Colors someone saved with an older version.
+        let old = controller.colors.add(hex: "#0A8F86", name: "Harbour", origin: .screen, sourceAppName: "Safari")
+        controller.open(ColorDraft(changing: old), on: .island)
         wall.draft?.name = "Checked"
-        wall.draft?.note = "From the check"
         controller.saveDraft()
-        soon("Saving keeps it with a serial of its own") { controller.colors.pins.count == count + 1
-            && controller.colors.pins.contains { $0.number == number && $0.name == "Checked" && $0.color.hexString == ColorAtlas.color(700)?.hexString } }
+        soon("A color you saved before can still be changed") { controller.colors.pins.contains { $0.id == old.id && $0.name == "Checked" } && wall.side == .mine }
         check("It is on disk", LocalVaultStore(baseDirectory: folder, backupDirectory: folder).loadColors().pins.contains { $0.name == "Checked" })
-        wall.side = .wall
+        press("c", code: 8, flags: .command)
+        soon("And copied") { copied() == "#0A8F86" }
+        controller.deletePin(controller.colors.pins[0])
+        soon("When the last one goes, the wall is back") { wall.side == .wall }
         pump(0.6)
 
         // Leaving the wall for your own colors made a new view of it.
@@ -134,7 +297,7 @@ extension DebugSnapshots {
         let next = ColorWallModel.place(of: 1234).column + 1
         soon("Arrows step from color to color") { wall.selected.map { ColorWallModel.place(of: $0).column } == next % ColorAtlas.columns }
         press("c", code: 8, flags: .command)
-        soon("⌘C copies the picked color") { controller.pasteboard.string(forType: .string) == controller.pickedColor?.color.hexString }
+        soon("⌘C copies the picked color") { copied() == controller.pickedColor?.color.hexString }
         press("=", code: 24, flags: .command)
         soon("⌘+ comes closer") { wall.zoom > 1.5 }
         press("0", code: 29, flags: .command)
@@ -254,7 +417,11 @@ extension DebugSnapshots {
             controller.changeLook { $0 = $0.wearing(preset) }
             check("An ink set recolors everything", Theme.shared.look.accentHex == preset.accent && controller.settings.look.galleryOrder == ["code"])
         }
+        check("Every logo can be drawn", ShelfLook.Logo.allCases.allSatisfy { $0 == .original || (LogoArt.image($0)?.size.width ?? 0) > 0 } && LogoArt.awakeImage.size.width > 0 && LogoArt.asleepImage.size.width > 0)
+        controller.changeLook { $0.logo = .noodle }
+        check("A logo is worn at once", Theme.shared.mark != nil)
         controller.changeLook { $0 = ShelfLook() }
+        check("And taken off again", Theme.shared.mark == nil)
         pump(0.5)
     }
 
